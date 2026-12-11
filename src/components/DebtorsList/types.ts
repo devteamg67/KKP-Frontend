@@ -26,6 +26,7 @@ export interface DebtorFormData {
   status: string;
   notes: string;
   due_date: string;
+  start_date: string;
 }
 
 export interface DebtorsListProps {

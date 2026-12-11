@@ -42,10 +42,11 @@ import {
   X,
 } from "lucide-react";
 import { maskLicensePlate, maskPhoneNumber, isLicensePlateField } from "@/lib/formatPhone";
-// import { formatThaiBuddhistDateShort } from "@/lib/debtorVariables"; // Callback Date column hidden
+import { formatThaiBuddhistDateShort } from "@/lib/debtorVariables";
+import { CALL_CASE_BADGE_CONFIG, resolveCallCase } from "@/lib/callCase";
 import { MAIN_STATUSES } from "@/lib/callStatuses";
-import { statusConfig } from "./constants";
-import { formatVariableValue } from "./utils";
+import { PAGE_SIZE, statusConfig } from "./constants";
+import { formatVariableValue, parseDebtorDueDate } from "./utils";
 import type { Debtor, PhoneCallStats, SortDirection } from "./types";
 
 interface DebtorsTableProps {
@@ -226,6 +227,9 @@ export function DebtorsTable({
                       </div>
                     </TableHead>
                     */}
+                    <TableHead className="text-xs whitespace-nowrap">Call Case</TableHead>
+                    <TableHead className="text-xs whitespace-nowrap">Due Date</TableHead>
+                    <TableHead className="text-xs whitespace-nowrap">Start Date</TableHead>
                     <TableHead className="text-xs whitespace-nowrap">Car Detail</TableHead>
                     <TableHead className="text-xs whitespace-nowrap">Total Debt</TableHead>
                     <TableHead className="text-xs whitespace-nowrap">Overdue Installment</TableHead>
@@ -275,7 +279,7 @@ export function DebtorsTable({
                     .map((debtor, index) => {
                       const phoneStats = callStats?.[debtor.id];
                       const isSelected = selectedDebtors.has(debtor.id);
-                      const rowNumber = index + 1;
+                      const rowNumber = page * PAGE_SIZE + index + 1;
 
                       return (
                         <TableRow key={debtor.id} className={`${isSelected ? "bg-muted/30" : ""} ${debtor.is_blocked ? "opacity-50" : ""}`}>
@@ -313,6 +317,34 @@ export function DebtorsTable({
                             </span>
                           </TableCell>
                           */}
+                          {(() => {
+                            const dueIso = parseDebtorDueDate(debtor);
+                            const resolved = resolveCallCase(dueIso, debtor.variables?.overdue_installment);
+                            const meta = resolved.ok
+                              ? CALL_CASE_BADGE_CONFIG[resolved.callCase]
+                              : CALL_CASE_BADGE_CONFIG.SKIPPED;
+                            return (
+                              <>
+                                <TableCell className="whitespace-nowrap">
+                                  <Badge
+                                    variant="outline"
+                                    className={`${meta.className} text-xs font-medium`}
+                                    title={resolved.ok ? meta.description : resolved.reason}
+                                  >
+                                    {meta.label}
+                                  </Badge>
+                                </TableCell>
+                                <TableCell className="text-sm whitespace-nowrap" title={dueIso ?? undefined}>
+                                  {dueIso ? formatThaiBuddhistDateShort(dueIso) : "-"}
+                                </TableCell>
+                                <TableCell className="text-sm whitespace-nowrap" title={debtor.variables?.start_date || undefined}>
+                                  {debtor.variables?.start_date
+                                    ? formatThaiBuddhistDateShort(debtor.variables.start_date)
+                                    : "-"}
+                                </TableCell>
+                              </>
+                            );
+                          })()}
                           <TableCell className="text-sm">{formatVariableValue("car_detail", debtor.variables?.car_detail)}</TableCell>
                           <TableCell className="text-sm">
                             {formatVariableValue("total_debt", debtor.variables?.total_debt)}
@@ -416,15 +448,52 @@ export function DebtorsTable({
             </div>
             {/* Pagination */}
             {totalPages > 1 && (
-              <div className="flex items-center justify-between mt-4 pt-4 border-t">
+              <div className="flex flex-col sm:flex-row items-center justify-between gap-3 mt-4 pt-4 border-t">
                 <div className="text-sm text-muted-foreground">
-                  Page {page + 1} of {totalPages} ({totalCount.toLocaleString()} total)
+                  Showing {page * PAGE_SIZE + 1}–{Math.min((page + 1) * PAGE_SIZE, totalCount)} of{" "}
+                  {totalCount.toLocaleString()} (Page {page + 1} of {totalPages})
                 </div>
-                <div className="flex items-center gap-2">
-                  <Button variant="outline" size="sm" onClick={() => onPageChange(Math.max(0, page - 1))} disabled={page === 0}>
+                <div className="flex items-center gap-1.5">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => onPageChange(Math.max(0, page - 1))}
+                    disabled={page === 0}
+                  >
                     <ChevronLeft className="w-4 h-4 mr-1" />
                     Previous
                   </Button>
+                  {(() => {
+                    const pages: (number | "ellipsis-left" | "ellipsis-right")[] = [];
+                    if (totalPages <= 7) {
+                      for (let i = 0; i < totalPages; i++) pages.push(i);
+                    } else {
+                      pages.push(0);
+                      if (page > 2) pages.push("ellipsis-left");
+                      const start = Math.max(1, page - 1);
+                      const end = Math.min(totalPages - 2, page + 1);
+                      for (let i = start; i <= end; i++) pages.push(i);
+                      if (page < totalPages - 3) pages.push("ellipsis-right");
+                      pages.push(totalPages - 1);
+                    }
+                    return pages.map((p) =>
+                      typeof p === "number" ? (
+                        <Button
+                          key={p}
+                          variant={p === page ? "default" : "outline"}
+                          size="sm"
+                          className="w-8 px-0"
+                          onClick={() => onPageChange(p)}
+                        >
+                          {p + 1}
+                        </Button>
+                      ) : (
+                        <span key={p} className="px-1 text-sm text-muted-foreground">
+                          …
+                        </span>
+                      ),
+                    );
+                  })()}
                   <Button
                     variant="outline"
                     size="sm"

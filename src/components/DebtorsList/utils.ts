@@ -13,6 +13,7 @@ export function buildVariablesToSave(
   tv: Record<string, string>,
   preserveTemplateFrom?: Record<string, unknown> | null,
   dueDateIso?: string,
+  startDateIso?: string,
 ): Record<string, string> {
   const out: Record<string, string> = {};
 
@@ -21,6 +22,7 @@ export function buildVariablesToSave(
   }
   // Store ISO version to restore the date picker when editing
   if (dueDateIso) out.due_date_iso = dueDateIso;
+  if (startDateIso) out.start_date = startDateIso;
 
   const mt = preserveTemplateFrom?.message_template;
   if (typeof mt === "string" && mt.length > 0) {
@@ -293,11 +295,13 @@ export async function exportDebtorsToExcel(
       "Latest Call Status": statusLabel || "-",
       "Callback Date": d.date_con ? formatThaiBuddhistDateShort(d.date_con) : "-",
       "Car Detail": v.car_detail || "-",
+      "Installment Amount": v.installment_amount || "-",
       "Total Debt": v.total_debt || "-",
       "Total Interest": v.total_interest || "-",
       "Total Fine": v.total_fine || "-",
       "Overdue Installments": v.overdue_installment || "-",
       "Due Date": dueDate ? formatThaiBuddhistDateShort(dueDate) : "-",
+      "Start Date": v.start_date ? formatThaiBuddhistDateShort(v.start_date) : "-",
       Picked: s?.picked_up ?? 0,
       "No Pick": s?.not_picked_up ?? 0,
       Calls: s?.total ?? 0,

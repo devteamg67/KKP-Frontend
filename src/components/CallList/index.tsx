@@ -212,12 +212,12 @@ const CallList = () => {
   }, [callingCount, activeTab]);
 
   // Unified Analytics-style Stats (Matching AnalyticsStats.tsx)
-  // GLOBAL EXCLUSION: drop "incomplete" rows before any computation (hanged_up IS counted)
+  // GLOBAL EXCLUSION: drop "incomplete" and "skipped" rows before any computation (hanged_up IS counted)
   const visibleCallListItems = (callListItems || []).filter((item) => {
     const s = (item.status || "").toLowerCase();
     const r = ((item as unknown as { call_record?: { result_data?: { status?: string } } }).call_record?.result_data
       ?.status || "").toLowerCase();
-    return s !== "incomplete" && r !== "incomplete";
+    return s !== "incomplete" && r !== "incomplete" && s !== "skipped" && r !== "skipped";
   });
 
   const completedCallsStats = visibleCallListItems.filter(
