@@ -319,7 +319,14 @@ export function DebtorsTable({
                           */}
                           {(() => {
                             const dueIso = parseDebtorDueDate(debtor);
-                            const resolved = resolveCallCase(dueIso, debtor.variables?.overdue_installment);
+                            // The backend reads payment_start_date; variables.start_date is the older copy.
+                            const startIso = debtor.payment_start_date || debtor.variables?.start_date || null;
+                            const resolved = resolveCallCase(
+                              dueIso,
+                              debtor.variables?.overdue_installment,
+                              new Date(),
+                              startIso,
+                            );
                             const meta = resolved.ok
                               ? CALL_CASE_BADGE_CONFIG[resolved.callCase]
                               : CALL_CASE_BADGE_CONFIG.SKIPPED;
@@ -337,10 +344,8 @@ export function DebtorsTable({
                                 <TableCell className="text-sm whitespace-nowrap" title={dueIso ?? undefined}>
                                   {dueIso ? formatThaiBuddhistDateShort(dueIso) : "-"}
                                 </TableCell>
-                                <TableCell className="text-sm whitespace-nowrap" title={debtor.variables?.start_date || undefined}>
-                                  {debtor.variables?.start_date
-                                    ? formatThaiBuddhistDateShort(debtor.variables.start_date)
-                                    : "-"}
+                                <TableCell className="text-sm whitespace-nowrap" title={startIso ?? undefined}>
+                                  {startIso ? formatThaiBuddhistDateShort(startIso) : "-"}
                                 </TableCell>
                               </>
                             );

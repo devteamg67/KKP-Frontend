@@ -42,6 +42,8 @@ export function DebtorFormDialog({
   const resolvedCase = resolveCallCase(
     formData.due_date || null,
     templateVariables.overdue_installment,
+    new Date(),
+    formData.start_date || null,
   );
   const badgeMeta = resolvedCase.ok
     ? CALL_CASE_BADGE_CONFIG[resolvedCase.callCase]

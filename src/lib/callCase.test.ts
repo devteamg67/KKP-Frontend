@@ -3,6 +3,11 @@ import {
   CALL_CASE_DUE_TODAY,
   CALL_CASE_OVERDUE,
   CALL_CASE_PRE_DUE,
+  SKIP_BEFORE_START,
+  SKIP_NOT_IN_WINDOW,
+  SKIP_NO_DUE_DATE,
+  SKIP_PAST_DUE_NO_DATA,
+  previewCallCase,
   resolveCallCase,
   type CallCase,
 } from "./callCase";
@@ -11,7 +16,7 @@ describe("resolveCallCase", () => {
   // Base "today" in Asia/Bangkok: 2026-12-25 10:00:00+07:00
   const baseNow = new Date("2026-12-25T10:00:00+07:00");
 
-  // Matches the 9-case backend test table in section 7.1 of the development plan.
+  // Matches the backend test table in section 7.1 of the development plan.
   const cases: Array<{
     name: string;
     dueDate: string | Date | null;
@@ -45,9 +50,18 @@ describe("resolveCallCase", () => {
       expectedOk: true,
     },
     {
-      name: "overdue by 1 day -> OVERDUE",
+      // Same as the backend: past due without overdue installments waits for arrears data.
+      name: "1 day past due, no overdue installments -> skip",
       dueDate: "2026-12-24",
       overdueInstallment: "",
+      now: baseNow,
+      expectedCase: null,
+      expectedOk: false,
+    },
+    {
+      name: "1 day past due with overdue installments -> OVERDUE",
+      dueDate: "2026-12-24",
+      overdueInstallment: "2",
       now: baseNow,
       expectedCase: CALL_CASE_OVERDUE,
       expectedOk: true,
@@ -133,5 +147,59 @@ describe("resolveCallCase", () => {
   it("treats invalid calendar dates as skip when no overdue installments", () => {
     expect(resolveCallCase("2026-02-31", "", baseNow).ok).toBe(false);
     expect(resolveCallCase("not-a-date", "", baseNow).ok).toBe(false);
+  });
+
+  it("returns the backend skip reasons", () => {
+    expect(resolveCallCase(null, "", baseNow)).toMatchObject({ ok: false, reason: SKIP_NO_DUE_DATE });
+    expect(resolveCallCase("2026-12-24", "0", baseNow)).toMatchObject({ ok: false, reason: SKIP_PAST_DUE_NO_DATA });
+    expect(resolveCallCase("2026-12-30", "", baseNow)).toMatchObject({ ok: false, reason: SKIP_NOT_IN_WINDOW });
+  });
+
+  it("skips before the payment start date", () => {
+    expect(resolveCallCase("2026-12-27", "", baseNow, "2026-12-26")).toMatchObject({
+      ok: false,
+      reason: SKIP_BEFORE_START,
+    });
+    // RFC3339 start date as stored by the API
+    expect(resolveCallCase("2026-12-27", "", baseNow, "2026-12-26T00:00:00Z")).toMatchObject({
+      ok: false,
+      reason: SKIP_BEFORE_START,
+    });
+  });
+
+  it("calls from the payment start date on", () => {
+    expect(resolveCallCase("2026-12-27", "", baseNow, "2026-12-25")).toMatchObject({
+      ok: true,
+      callCase: CALL_CASE_PRE_DUE,
+    });
+  });
+
+  it("overdue installments ignore the payment start date", () => {
+    expect(resolveCallCase(null, "1", baseNow, "2027-01-30")).toMatchObject({
+      ok: true,
+      callCase: CALL_CASE_OVERDUE,
+    });
+  });
+});
+
+describe("previewCallCase", () => {
+  const today = "2026-12-22";
+  const label = (input: Parameters<typeof previewCallCase>[0]) => previewCallCase({ today, ...input }).label;
+
+  it("labels each case", () => {
+    expect(label({ overdueInstallment: "2" })).toBe("ค้างชำระ → โทรติดตาม (OVERDUE)");
+    expect(label({})).toBe("ยังไม่ได้ระบุวันครบกำหนด");
+    expect(label({ dueDate: "2026-12-25", paymentStartDate: "2026-12-24" })).toBe("ยังไม่ถึงวันเริ่มชำระ (อีก 2 วัน)");
+    expect(label({ dueDate: "2026-12-21" })).toBe("เลยกำหนด 1 วัน → ไม่โทร (รอข้อมูลค้างชำระ)");
+    expect(label({ dueDate: "2026-12-22" })).toBe("ครบกำหนดวันนี้ → โทรแจ้ง (DUE_TODAY)");
+    expect(label({ dueDate: "2026-12-25T00:00:00Z" })).toBe("เหลืออีก 3 วัน → โทรแจ้งล่วงหน้า (PRE_DUE)");
+    expect(label({ dueDate: "2026-12-26" })).toBe("เหลืออีก 4 วัน → ยังไม่โทร");
+  });
+
+  it("agrees with resolveCallCase", () => {
+    const now = new Date(`${today}T12:00:00+07:00`);
+    for (const due of ["2026-12-20", "2026-12-22", "2026-12-24", "2026-12-28"]) {
+      expect(previewCallCase({ today, dueDate: due }).callCase).toBe(resolveCallCase(due, "", now).callCase);
+    }
   });
 });

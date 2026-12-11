@@ -294,6 +294,8 @@ export function CallQueueTable({
                             const preview = resolveCallCase(
                               debtor.due_date || debtor.variables?.due_date_iso || null,
                               debtor.variables?.overdue_installment,
+                              new Date(),
+                              debtor.payment_start_date || debtor.variables?.start_date || null,
                             );
                             const meta = preview.ok
                               ? CALL_CASE_BADGE_CONFIG[preview.callCase]
