@@ -263,7 +263,7 @@ const CallReportDashboard = () => {
 
   // Computed stats
   const stats = useMemo(() => {
-    const completed = callListItems.filter((i) => i.called_at);
+    const completed = callListItems.filter((i) => i.called_at && (i.status || "").toLowerCase() !== "skipped");
     const pickedUp = completed.filter((i) => i.picked_up);
     const confirmed = completed.filter((i) => i.call_outcome === "confirmed" || i.call_outcome === "Confirmed");
     const declined = completed.filter((i) => i.call_outcome === "declined" || i.call_outcome === "Declined");
@@ -306,7 +306,7 @@ const CallReportDashboard = () => {
     const buckets: Record<string, { label: string; total: number; pickedUp: number; confirmed: number; declined: number; noAnswer: number }> = {};
 
     callListItems.forEach((item) => {
-      if (!item.called_at) return;
+      if (!item.called_at || (item.status || "").toLowerCase() === "skipped") return;
       const d = new Date(item.called_at);
       let key: string;
       let label: string;
@@ -362,7 +362,7 @@ const CallReportDashboard = () => {
 
   // Search/filter call list items
   const filteredItems = useMemo(() => {
-    const completed = callListItems.filter((i) => i.called_at);
+    const completed = callListItems.filter((i) => i.called_at && (i.status || "").toLowerCase() !== "skipped");
     if (!searchQuery) return completed;
     const q = searchQuery.toLowerCase();
     return completed.filter((item) => {

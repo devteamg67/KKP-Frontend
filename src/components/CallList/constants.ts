@@ -1,4 +1,4 @@
-import { Clock, Phone, CheckCircle, XCircle, PhoneOff, AlertCircle, RotateCcw } from "lucide-react";
+import { Clock, Phone, CheckCircle, XCircle, PhoneOff, AlertCircle, RotateCcw, SkipForward } from "lucide-react";
 import type { AutoDialSettings } from "./types";
 
 export const DEFAULT_SETTINGS: AutoDialSettings = {
@@ -28,6 +28,13 @@ export const statusConfig: Record<string, { label: string; color: string; icon: 
   failed: { label: "Failed", color: "bg-destructive/10 text-destructive", icon: AlertCircle },
   no_response: { label: "No Response", color: "bg-warning/10 text-warning", icon: Clock },
   retry_pending: { label: "Retry Pending", color: "bg-warning/10 text-warning", icon: RotateCcw },
+  skipped: { label: "ข้าม", color: "bg-muted text-muted-foreground", icon: SkipForward },
+};
+
+export const callCaseConfig: Record<string, { label: string; color: string }> = {
+  PRE_DUE_3D: { label: "PRE-DUE", color: "bg-sky-500/10 text-sky-600 border-sky-500/20" },
+  DUE_TODAY: { label: "DUE", color: "bg-amber-500/10 text-amber-600 border-amber-500/20" },
+  OVERDUE: { label: "OVERDUE", color: "bg-rose-500/10 text-rose-600 border-rose-500/20" },
 };
 
 // Statuses that count as a finished/processed call. Single source of truth for

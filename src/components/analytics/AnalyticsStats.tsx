@@ -15,11 +15,11 @@ interface AnalyticsStatsProps {
 }
 
 export const AnalyticsStats = ({ callListItems }: AnalyticsStatsProps) => {
-  // GLOBAL EXCLUSION: drop any "incomplete" records before any computation (hanged_up IS counted)
+  // GLOBAL EXCLUSION: drop "incomplete" and "skipped" records before any computation (hanged_up IS counted)
   const visibleItems = callListItems.filter((item) => {
     const s = (item.status || "").toLowerCase();
     const r = ((item as any).call_record?.result_data?.status || "").toLowerCase();
-    return s !== "incomplete" && r !== "incomplete";
+    return s !== "incomplete" && r !== "incomplete" && s !== "skipped";
   });
 
   // Use status to determine if a call was attempted if called_at is missing

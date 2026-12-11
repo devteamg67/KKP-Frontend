@@ -40,7 +40,7 @@ const CallList = () => {
   const [selectedDebtors, setSelectedDebtors] = useState<string[]>([]);
   const [selectedTemplateId, setSelectedTemplateId] = useState<string>("");
   const [scheduledTime, setScheduledTime] = useState<string>("");
-  const [activeTab, setActiveTab] = useState<"pending" | "calling" | "completed" | "history">("pending");
+  const [activeTab, setActiveTab] = useState<"pending" | "calling" | "completed" | "skipped" | "history">("pending");
   const [filterMatchCount, setFilterMatchCount] = useState<number | undefined>(undefined);
   const [isFilterLoading, setIsFilterLoading] = useState(false);
   const [showTranscriptDialog, setShowTranscriptDialog] = useState(false);
@@ -202,6 +202,7 @@ const CallList = () => {
   const callingCount = callListItems?.filter((item) => item.status === "calling").length || 0;
   const processedCount =
     callListItems?.filter((item) => (COMPLETED_STATUSES as readonly string[]).includes(item.status)).length || 0;
+  const skippedCount = callListItems?.filter((item) => item.status === "skipped").length || 0;
 
   // Auto-switch to "calling" tab when a call starts
   useEffect(() => {
@@ -221,7 +222,9 @@ const CallList = () => {
   });
 
   const completedCallsStats = visibleCallListItems.filter(
-    (item) => item.called_at || (item.status && item.status !== "pending" && item.status !== "retry_pending"),
+    (item) =>
+      (item.status || "").toLowerCase() !== "skipped" &&
+      (item.called_at || (item.status && item.status !== "pending" && item.status !== "retry_pending")),
   );
 
   // A hang-up means the debtor answered then hung up. The backend flags these as
@@ -287,6 +290,8 @@ const CallList = () => {
         return item.status === "calling";
       case "completed":
         return (COMPLETED_STATUSES as readonly string[]).includes(item.status);
+      case "skipped":
+        return item.status === "skipped";
       default:
         return false;
     }
@@ -514,6 +519,7 @@ const CallList = () => {
         pendingCount={pendingCount}
         callingCount={callingCount}
         processedCount={processedCount}
+        skippedCount={skippedCount}
         isLoading={isLoading}
         filteredCallListItems={filteredCallListItems}
         callAttemptsByItemId={callAttemptsByItemId}

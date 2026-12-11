@@ -15,19 +15,22 @@ import {
   Loader2,
   Pencil,
   Phone,
+  SkipForward,
   Trash2,
 } from "lucide-react";
 import { maskPhoneNumber } from "@/lib/formatPhone";
 import type { CallAttempt } from "@/api/types";
 import type { CallListItem, SortDirection, SortField } from "./types";
+import { callCaseConfig } from "./constants";
 import { FAILED_CALL_OUTCOME_LABEL, isTechnicalCallOutcome } from "./utils";
 
 interface CallQueueTableProps {
-  activeTab: "pending" | "calling" | "completed" | "history";
-  onTabChange: (tab: "pending" | "calling" | "completed" | "history") => void;
+  activeTab: "pending" | "calling" | "completed" | "skipped" | "history";
+  onTabChange: (tab: "pending" | "calling" | "completed" | "skipped" | "history") => void;
   pendingCount: number;
   callingCount: number;
   processedCount: number;
+  skippedCount: number;
   isLoading: boolean;
   filteredCallListItems: CallListItem[];
   callAttemptsByItemId: Map<string, CallAttempt> | undefined;
@@ -49,6 +52,7 @@ export function CallQueueTable({
   pendingCount,
   callingCount,
   processedCount,
+  skippedCount,
   isLoading,
   filteredCallListItems,
   callAttemptsByItemId,
@@ -115,6 +119,16 @@ export function CallQueueTable({
                 }`}
               >
                 Completed ({processedCount})
+              </button>
+              <button
+                onClick={() => onTabChange("skipped")}
+                className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors ${
+                  activeTab === "skipped"
+                    ? "bg-background text-foreground shadow-sm"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                ข้าม ({skippedCount})
               </button>
               <button
                 onClick={() => onTabChange("history")}
@@ -203,6 +217,13 @@ export function CallQueueTable({
                   // Determine outcome display
                   const getOutcomeDisplay = () => {
                     if (!item.call_outcome) return <span className="text-muted-foreground">-</span>;
+                    if (item.status === "skipped") {
+                      return (
+                        <Badge variant="outline" className="bg-muted text-muted-foreground border-border">
+                          {item.call_outcome}
+                        </Badge>
+                      );
+                    }
                     if (isTechnicalCallOutcome(item.call_outcome)) {
                       // Hover still shows the underlying error for troubleshooting.
                       return (
@@ -281,7 +302,16 @@ export function CallQueueTable({
                         })()}
                       </TableCell>
                       <TableCell>{getOutcomeDisplay()}</TableCell>
-                      <TableCell>{getStatusBadge(item.status)}</TableCell>
+                      <TableCell>
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          {getStatusBadge(item.status)}
+                          {item.call_case && callCaseConfig[item.call_case] && (
+                            <Badge variant="outline" className={callCaseConfig[item.call_case].color}>
+                              {callCaseConfig[item.call_case].label}
+                            </Badge>
+                          )}
+                        </div>
+                      </TableCell>
                       <TableCell className="text-sm text-muted-foreground">
                         {item.called_at
                           ? new Date(item.called_at).toLocaleString("th-TH", {
@@ -356,6 +386,12 @@ export function CallQueueTable({
                 <Phone className="w-10 h-10 mx-auto mb-3 opacity-50" />
                 <p>No calls in progress</p>
                 <p className="text-sm">Start a session to begin processing</p>
+              </>
+            ) : activeTab === "skipped" ? (
+              <>
+                <SkipForward className="w-10 h-10 mx-auto mb-3 opacity-50" />
+                <p>ไม่มีรายการที่ถูกข้าม</p>
+                <p className="text-sm">รายการที่ยังไม่ถึงกำหนดโทรจะแสดงที่นี่</p>
               </>
             ) : (
               <>

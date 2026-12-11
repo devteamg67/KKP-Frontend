@@ -25,6 +25,8 @@ export interface CallListItem {
   status: string;
   call_record_id: string | null;
   call_outcome: string | null;
+  call_case?: string | null;
+  case_due_date?: string | null;
   picked_up: boolean | null;
   notes: string | null;
   created_at: string;

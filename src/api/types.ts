@@ -45,9 +45,11 @@ export interface CallListItem {
   template_id: string;
   scheduled_at: string;
   called_at: string;
-  status: string; // pending/completed/failed/calling
+  status: string; // pending/completed/failed/calling/skipped
   call_record_id: string;
   call_outcome: string;
+  call_case?: string;
+  case_due_date?: string | null;
   picked_up: boolean;
   ai_category: string;
   ai_reason: string;
