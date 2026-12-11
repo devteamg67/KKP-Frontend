@@ -6,7 +6,7 @@ import { ListPlus, RefreshCw, Settings, Clock } from "lucide-react";
 import { useAdmin } from "@/contexts/AdminContext";
 import { useWorkspace } from "@/contexts/WorkspaceContext";
 import type { FilterConditions } from "@/components/DebtorFilterPanel";
-import { DEFAULT_SETTINGS, statusConfig } from "./constants";
+import { COMPLETED_STATUSES, DEFAULT_SETTINGS, statusConfig } from "./constants";
 import { exportCompletedCallsToExcel, debtorMatchesStatusFilter, getDebtorDebt } from "./utils";
 import type { CallAttempt } from "@/api/types";
 import { useCallListQueries } from "./useCallListQueries";
@@ -17,9 +17,9 @@ import { StatsCards } from "./StatsCards";
 import { ActiveSessionBanner } from "./ActiveSessionBanner";
 import { ActionsBar } from "./ActionsBar";
 import { CallQueueTable } from "./CallQueueTable";
+import { CallHistoryTable } from "./CallHistoryTable";
 import { AddToListDialog } from "./AddToListDialog";
 import { SettingsDialog } from "./SettingsDialog";
-import { PreviewDialog } from "./PreviewDialog";
 import { FilterDialog } from "./FilterDialog";
 import { TranscriptDialog } from "./TranscriptDialog";
 import { EditableTranscriptDialog } from "./EditableTranscriptDialog";
@@ -40,7 +40,7 @@ const CallList = () => {
   const [selectedDebtors, setSelectedDebtors] = useState<string[]>([]);
   const [selectedTemplateId, setSelectedTemplateId] = useState<string>("");
   const [scheduledTime, setScheduledTime] = useState<string>("");
-  const [activeTab, setActiveTab] = useState<"pending" | "calling" | "completed">("pending");
+  const [activeTab, setActiveTab] = useState<"pending" | "calling" | "completed" | "history">("pending");
   const [filterMatchCount, setFilterMatchCount] = useState<number | undefined>(undefined);
   const [isFilterLoading, setIsFilterLoading] = useState(false);
   const [showTranscriptDialog, setShowTranscriptDialog] = useState(false);
@@ -131,7 +131,6 @@ const CallList = () => {
     removeFromListMutation,
     clearPendingMutation,
     clearCompletedMutation,
-    clearAllMutation,
     retryFailedMutation,
     queueFilteredDebtorsMutation,
   } = useCallListMutations({
@@ -158,16 +157,9 @@ const CallList = () => {
   const {
     isWithinBusinessHours,
     startCalling,
-    pauseCalling,
     resumeCalling,
     stopCalling,
-    makeCall,
-    handlePreviewCall,
-    previewPayload,
-    showPreviewDialog,
-    setShowPreviewDialog,
   } = useCallSession({
-    templates,
     workspaceId,
     settings,
     effectiveUserId,
@@ -203,14 +195,13 @@ const CallList = () => {
     );
   };
 
-  // processCount / Completed Call in DB is success, failed, completed
+  // processedCount counts every finished call (COMPLETED_STATUSES) so it matches
+  // the Completed tab's contents and gates Clear Completed consistently.
   const pendingCount =
     callListItems?.filter((item) => item.status === "pending" || item.status === "retry_pending").length || 0;
   const callingCount = callListItems?.filter((item) => item.status === "calling").length || 0;
   const processedCount =
-    callListItems?.filter(
-      (item) => item.status === "completed" || item.status === "failed" || item.status === "success",
-    ).length || 0;
+    callListItems?.filter((item) => (COMPLETED_STATUSES as readonly string[]).includes(item.status)).length || 0;
 
   // Auto-switch to "calling" tab when a call starts
   useEffect(() => {
@@ -221,12 +212,12 @@ const CallList = () => {
   }, [callingCount, activeTab]);
 
   // Unified Analytics-style Stats (Matching AnalyticsStats.tsx)
-  // GLOBAL EXCLUSION: drop "incomplete" rows before any computation (hanged_up IS counted)
+  // GLOBAL EXCLUSION: drop "incomplete" and "skipped" rows before any computation (hanged_up IS counted)
   const visibleCallListItems = (callListItems || []).filter((item) => {
     const s = (item.status || "").toLowerCase();
     const r = ((item as unknown as { call_record?: { result_data?: { status?: string } } }).call_record?.result_data
       ?.status || "").toLowerCase();
-    return s !== "incomplete" && r !== "incomplete";
+    return s !== "incomplete" && r !== "incomplete" && s !== "skipped" && r !== "skipped";
   });
 
   const completedCallsStats = visibleCallListItems.filter(
@@ -295,9 +286,7 @@ const CallList = () => {
       case "calling":
         return item.status === "calling";
       case "completed":
-        return ["completed", "success", "confirmed", "declined", "no_answer", "failed", "no_response"].includes(
-          item.status,
-        );
+        return (COMPLETED_STATUSES as readonly string[]).includes(item.status);
       default:
         return false;
     }
@@ -486,7 +475,6 @@ const CallList = () => {
           callingCount={callingCount}
           activeSessionConcurrentCalls={activeSessionConcurrentCalls}
           onResume={resumeCalling}
-          onPause={pauseCalling}
           onStop={stopCalling}
         />
       )}
@@ -495,7 +483,6 @@ const CallList = () => {
         activeSession={activeSession}
         settings={settings}
         isWithinBusinessHours={isWithinBusinessHours}
-        callListItems={callListItems}
         pendingCount={pendingCount}
         processedCount={processedCount}
         failedCount={failedCount}
@@ -519,8 +506,6 @@ const CallList = () => {
         isClearPendingPending={clearPendingMutation.isPending}
         onClearCompleted={() => clearCompletedMutation.mutate()}
         isClearCompletedPending={clearCompletedMutation.isPending}
-        onClearAll={() => clearAllMutation.mutate()}
-        isClearAllPending={clearAllMutation.isPending}
       />
 
       <CallQueueTable
@@ -537,11 +522,11 @@ const CallList = () => {
         onSort={handleSort}
         getStatusBadge={getStatusBadge}
         onExportCompletedCalls={() => exportCompletedCallsToExcel(callListItems || [], callAttemptsByItemId)}
-        onPreviewCall={handlePreviewCall}
         onViewTranscript={handleViewTranscript}
         onEditTranscript={handleEditTranscript}
         onRemoveFromList={(id) => removeFromListMutation.mutate(id)}
         isRemovingFromList={removeFromListMutation.isPending}
+        historyContent={<CallHistoryTable />}
       />
 
       <AddToListDialog
@@ -571,54 +556,6 @@ const CallList = () => {
         settings={settings}
         onSettingsChange={setSettings}
         todayCallCount={todayCallCount || 0}
-      />
-
-      <PreviewDialog
-        open={showPreviewDialog}
-        onOpenChange={setShowPreviewDialog}
-        previewPayload={previewPayload}
-        onMakeCallNow={async () => {
-          setShowPreviewDialog(false);
-          if (!previewPayload?.item) return;
-
-          const item = previewPayload.item;
-
-          // Status → human-readable label
-          const statusLabel: Record<string, string> = {
-            confirmed:   "✅ Confirmed — customer agreed",
-            declined:    "❌ Declined — customer refused",
-            no_response: "🤐 No Response — customer stayed silent",
-            no_answer:   "📵 No Answer — call not picked up",
-            failed:      "⚠️ Call Failed",
-            completed:   "✅ Call Completed",
-          };
-
-          // 1. Start the call promise
-          const callPromise = makeCall(item);
-
-          // Switch tab to 'calling' automatically so the user sees the active call
-          setActiveTab("calling");
-
-          // 2. Immediately call refetch so the row shows 'calling' right away in the UI.
-          // We also do a tiny 800ms fallback refresh to verify the DB state has completed transitioning.
-          refetch();
-          setTimeout(() => refetch(), 800);
-
-          // 3. Keep a "Calling…" spinner toast, resolving to final outcome when finished.
-          toast.promise(
-            callPromise.then((result) => {
-              refetch(); // final update
-              return result;
-            }),
-            {
-              loading: "📞 Calling…",
-              success: (result) =>
-                statusLabel[result.finalStatus] ??
-                `Call ended — ${result.finalStatus}`,
-              error: "⚠️ Call failed unexpectedly",
-            },
-          );
-        }}
       />
 
       <FilterDialog

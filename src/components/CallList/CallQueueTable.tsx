@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
@@ -10,18 +11,21 @@ import {
   Clock,
   Download,
   FileText,
+  History,
   Loader2,
   Pencil,
   Phone,
   Trash2,
 } from "lucide-react";
 import { maskPhoneNumber } from "@/lib/formatPhone";
+import { CALL_CASE_BADGE_CONFIG, isCallCase, resolveCallCase } from "@/lib/callCase";
 import type { CallAttempt } from "@/api/types";
 import type { CallListItem, SortDirection, SortField } from "./types";
+import { FAILED_CALL_OUTCOME_LABEL, isTechnicalCallOutcome } from "./utils";
 
 interface CallQueueTableProps {
-  activeTab: "pending" | "calling" | "completed";
-  onTabChange: (tab: "pending" | "calling" | "completed") => void;
+  activeTab: "pending" | "calling" | "completed" | "history";
+  onTabChange: (tab: "pending" | "calling" | "completed" | "history") => void;
   pendingCount: number;
   callingCount: number;
   processedCount: number;
@@ -33,11 +37,11 @@ interface CallQueueTableProps {
   onSort: (field: SortField) => void;
   getStatusBadge: (status: string) => JSX.Element;
   onExportCompletedCalls: () => void;
-  onPreviewCall: (item: CallListItem) => void;
   onViewTranscript: (attempt: CallAttempt | null) => void;
   onEditTranscript: (attempt: CallAttempt | null) => void;
   onRemoveFromList: (id: string) => void;
   isRemovingFromList: boolean;
+  historyContent: ReactNode;
 }
 
 export function CallQueueTable({
@@ -54,11 +58,11 @@ export function CallQueueTable({
   onSort,
   getStatusBadge,
   onExportCompletedCalls,
-  onPreviewCall,
   onViewTranscript,
   onEditTranscript,
   onRemoveFromList,
   isRemovingFromList,
+  historyContent,
 }: CallQueueTableProps) {
   const getSortIcon = (field: SortField) => {
     if (sortField !== field) {
@@ -113,12 +117,27 @@ export function CallQueueTable({
               >
                 Completed ({processedCount})
               </button>
+              <button
+                onClick={() => onTabChange("history")}
+                className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors ${
+                  activeTab === "history"
+                    ? "bg-background text-foreground shadow-sm"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                <span className="flex items-center gap-1.5">
+                  <History className="w-3 h-3" />
+                  History
+                </span>
+              </button>
             </div>
           </div>
         </div>
       </CardHeader>
       <CardContent>
-        {isLoading ? (
+        {activeTab === "history" ? (
+          historyContent
+        ) : isLoading ? (
           <div className="flex items-center justify-center py-12">
             <Loader2 className="w-6 h-6 animate-spin text-muted-foreground" />
           </div>
@@ -134,6 +153,7 @@ export function CallQueueTable({
                     </span>
                   </TableHead>
                   <TableHead className="text-xs">ชื่อ</TableHead>
+                  <TableHead className="text-xs">ประเภท</TableHead>
                   <TableHead className="text-xs">ยอด</TableHead>
                   <TableHead className="text-xs cursor-pointer hover:bg-muted/50 select-none" onClick={() => onSort("call_outcome")}>
                     <span className="flex items-center">
@@ -160,14 +180,60 @@ export function CallQueueTable({
                 {filteredCallListItems.map((item) => {
                   const debtor = item.debtor;
                   const isCurrentlyCalling = item.status === "calling";
-                  // Rejected calls have no meaningful conversation to view. Hang-ups
-                  // now deliver a webhook (transcript + audio), so they DO show it.
-                  const hasNoTranscript = /reject/i.test(item.call_outcome || "");
+                  // Only calls the debtor actually answered have a transcript/audio
+                  // to show. With the current webhook logic a picked-up call is
+                  // recorded as "Complete" (status success); reject / unreachable /
+                  // technical failures are "Incomplete" or a failure outcome and
+                  // never produce a transcript. We key off the item's own
+                  // picked-up/outcome (always present on the row) rather than the
+                  // attempts map, which may not have loaded yet — otherwise the
+                  // buttons would be hidden on every row until a manual refresh. The
+                  // attempt itself is still looked up from the map for the dialog.
+                  const attempt = callAttemptsByItemId?.get(item.id) ?? null;
+                  const outcome = (item.call_outcome || "").toLowerCase();
+                  const isAnswered =
+                    item.picked_up === true ||
+                    outcome === "complete" ||
+                    outcome === "completed" ||
+                    outcome.includes("confirm") ||
+                    outcome.includes("ยืนยัน");
+                  const hasTranscript = !!(
+                    attempt?.conversation_log?.trim() || attempt?.audio_url?.trim()
+                  );
+                  const showTranscriptButtons = isAnswered || hasTranscript;
 
                   // Determine outcome display
                   const getOutcomeDisplay = () => {
                     if (!item.call_outcome) return <span className="text-muted-foreground">-</span>;
+                    if (item.status === "skipped") {
+                      return (
+                        <Badge variant="outline" className="bg-muted text-muted-foreground border-border">
+                          {item.call_outcome.replace(/_/g, " ")}
+                        </Badge>
+                      );
+                    }
+                    if (isTechnicalCallOutcome(item.call_outcome)) {
+                      // Hover still shows the underlying error for troubleshooting.
+                      return (
+                        <Badge
+                          variant="outline"
+                          className="bg-destructive/10 text-destructive border-destructive/20"
+                          title={item.call_outcome}
+                        >
+                          {FAILED_CALL_OUTCOME_LABEL}
+                        </Badge>
+                      );
+                    }
                     const outcome = item.call_outcome.toLowerCase();
+                    // The webhook stores Botnoi's status title-cased: "Completed" means
+                    // the call was picked up and finished (status "success").
+                    if (outcome === "completed" || outcome === "complete") {
+                      return (
+                        <Badge variant="outline" className="bg-success/10 text-success border-success/20">
+                          Complete
+                        </Badge>
+                      );
+                    }
                     if (outcome.includes("ยืนยัน") || outcome.includes("confirm")) {
                       return (
                         <Badge variant="outline" className="bg-success/10 text-success border-success/20">
@@ -191,7 +257,8 @@ export function CallQueueTable({
                     }
                     return (
                       <Badge variant="outline" className="bg-warning/10 text-warning border-warning/20">
-                        {item.call_outcome}
+                        {/* Webhook statuses like "No_answer" read better with spaces. */}
+                        {item.call_outcome.replace(/_/g, " ")}
                       </Badge>
                     );
                   };
@@ -205,10 +272,51 @@ export function CallQueueTable({
                         </div>
                       </TableCell>
                       <TableCell className="text-sm">{debtor?.variables?.name || debtor?.name || "-"}</TableCell>
+                      <TableCell className="whitespace-nowrap">
+                        {(() => {
+                          if (isCallCase(item.call_case)) {
+                            const meta = CALL_CASE_BADGE_CONFIG[item.call_case];
+                            return (
+                              <Badge variant="outline" className={`${meta.className} text-xs font-medium`} title={meta.description}>
+                                {meta.label}
+                              </Badge>
+                            );
+                          }
+                          if (item.status === "skipped") {
+                            const meta = CALL_CASE_BADGE_CONFIG.SKIPPED;
+                            return (
+                              <Badge variant="outline" className={`${meta.className} text-xs font-medium`} title={item.call_outcome || meta.description}>
+                                {meta.label}
+                              </Badge>
+                            );
+                          }
+                          if (debtor) {
+                            const preview = resolveCallCase(
+                              debtor.due_date || debtor.variables?.due_date_iso || null,
+                              debtor.variables?.overdue_installment,
+                              new Date(),
+                              debtor.payment_start_date || debtor.variables?.start_date || null,
+                            );
+                            const meta = preview.ok
+                              ? CALL_CASE_BADGE_CONFIG[preview.callCase]
+                              : CALL_CASE_BADGE_CONFIG.SKIPPED;
+                            return (
+                              <Badge
+                                variant="outline"
+                                className={`${meta.className} text-xs font-medium`}
+                                title={preview.ok ? meta.description : preview.reason}
+                              >
+                                {meta.label}
+                              </Badge>
+                            );
+                          }
+                          return <span className="text-muted-foreground">-</span>;
+                        })()}
+                      </TableCell>
                       <TableCell className="text-sm">
                         {(() => {
                           const vars = debtor?.variables || {};
-                          const raw = vars.total_debt || vars.amount || vars.outstanding_amount;
+                          const raw = vars.total_debt || vars.installment_amount || vars.amount || vars.outstanding_amount;
                           const amount = raw != null && raw !== ""
                             ? Number(String(raw).replace(/,/g, ""))
                             : debtor?.total_debt;
@@ -242,15 +350,13 @@ export function CallQueueTable({
                         item.status === "no_response" ||
                         item.status === "no_answer" ||
                         item.status === "failed" ? (
-                          hasNoTranscript ? (
-                            <span className="text-muted-foreground text-xs px-2">-</span>
-                          ) : (
+                          showTranscriptButtons ? (
                             <>
                               <Button
                                 variant="ghost"
                                 size="icon"
                                 className="h-7 w-7 text-muted-foreground hover:text-primary"
-                                onClick={() => onViewTranscript(callAttemptsByItemId?.get(item.id) ?? null)}
+                                onClick={() => onViewTranscript(attempt)}
                                 title="View conversation"
                               >
                                 <FileText className="w-3.5 h-3.5" />
@@ -259,24 +365,16 @@ export function CallQueueTable({
                                 variant="ghost"
                                 size="icon"
                                 className="h-7 w-7 text-muted-foreground hover:text-primary"
-                                onClick={() => onEditTranscript(callAttemptsByItemId?.get(item.id) ?? null)}
+                                onClick={() => onEditTranscript(attempt)}
                                 title="ASR Correction (แก้ไขบทสนทนา)"
                               >
                                 <Pencil className="w-3.5 h-3.5" />
                               </Button>
                             </>
+                          ) : (
+                            <span className="text-muted-foreground text-xs px-2">-</span>
                           )
-                        ) : (
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            className="h-7 w-7 text-muted-foreground hover:text-primary"
-                            onClick={() => onPreviewCall(item)}
-                            title="Preview call payload"
-                          >
-                            <Phone className="w-3.5 h-3.5" />
-                          </Button>
-                        )}
+                        ) : null}
                         {(item.status === "pending" || item.status === "retry_pending") && (
                           <Button
                             variant="ghost"

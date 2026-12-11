@@ -84,6 +84,7 @@ export const HourlyPickupChart = ({ callListItems }: { callListItems: CallListIt
     }));
 
     callListItems.forEach((item) => {
+      if ((item.status || "").toLowerCase() === "skipped") return;
       if (item.called_at) {
         const hour = new Date(item.called_at).getHours();
         hours[hour].total++;
@@ -145,6 +146,7 @@ export const DayOfWeekChart = ({ callListItems }: { callListItems: CallListItem[
     }));
 
     callListItems.forEach((item) => {
+      if ((item.status || "").toLowerCase() === "skipped") return;
       if (item.called_at) {
         const dayIndex = new Date(item.called_at).getDay();
         days[dayIndex].total++;
@@ -205,8 +207,8 @@ export const OutcomeDistributionChart = ({ callListItems }: { callListItems: Cal
       const resultDataStatus = item.call_record?.result_data?.status;
       const rawStatus = (resultDataStatus || item.status || "").toLowerCase().replace(/_/g, " ");
 
-      // Skip "incomplete" records (hanged_up IS counted)
-      if (rawStatus === "incomplete") return;
+      // Skip "incomplete" and "skipped" records (hanged_up IS counted)
+      if (rawStatus === "incomplete" || rawStatus === "skipped") return;
 
       let outcome = "pending";
 
@@ -217,6 +219,10 @@ export const OutcomeDistributionChart = ({ callListItems }: { callListItems: Cal
       else if (rawOutcome === "voicemail") outcome = "voicemail";
       else if (rawOutcome === "busy") outcome = "busy";
       else if (rawOutcome === "failed") outcome = "failed";
+      // A call the debtor never actually answered (reject/unreachable): the
+      // webhook records it as "Incomplete". Keep it as its own bucket rather than
+      // letting it fall through to the picked_up===false "No Answer" default.
+      else if (rawOutcome === "incomplete") outcome = "incomplete";
       else if (rawStatus.includes("hang")) outcome = "hangup";
       else if (item.picked_up === false) outcome = "no_answer";
       else if (rawStatus === "no answer") outcome = "no_answer";
@@ -235,6 +241,7 @@ export const OutcomeDistributionChart = ({ callListItems }: { callListItems: Cal
       pending: "Pending",
       failed: "Failed",
       completed: "Completed",
+      incomplete: "Incomplete",
       busy: "Busy",
       voicemail: "Voicemail",
       hangup: "Hang up",
@@ -374,6 +381,7 @@ export const TrendChart = ({ callListItems }: { callListItems: CallListItem[] })
     const dailyStats: Record<string, { date: string; total: number; pickedUp: number; confirmed: number }> = {};
 
     callListItems.forEach((item) => {
+      if ((item.status || "").toLowerCase() === "skipped") return;
       if (item.called_at) {
         const date = new Date(item.called_at).toISOString().split("T")[0];
         if (!dailyStats[date]) {
@@ -542,7 +550,7 @@ export const MainStatusOverview = ({ callListItems }: { callListItems: CallListI
       const s = (item.status || "").toLowerCase();
       const r = (item.call_record?.result_data?.status || "").toLowerCase();
       const o = (item.call_outcome || "").toLowerCase();
-      if (s === "incomplete" || r === "incomplete") return;
+      if (s === "incomplete" || r === "incomplete" || s === "skipped" || r === "skipped") return;
 
       const matched = resolveMainStatus(item.ai_category, {
         picked_up: item.picked_up,
@@ -646,7 +654,7 @@ export const SubStatusOverview = ({ callListItems }: { callListItems: CallListIt
       const s = (item.status || "").toLowerCase();
       const r = (item.call_record?.result_data?.status || "").toLowerCase();
       const o = (item.call_outcome || "").toLowerCase();
-      if (s === "incomplete" || r === "incomplete") return;
+      if (s === "incomplete" || r === "incomplete" || s === "skipped" || r === "skipped") return;
 
       const matched = resolveSubStatus(item.ai_category);
       if (matched) counts[matched.key]++;

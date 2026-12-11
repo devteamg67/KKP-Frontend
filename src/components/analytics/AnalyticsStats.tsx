@@ -15,11 +15,11 @@ interface AnalyticsStatsProps {
 }
 
 export const AnalyticsStats = ({ callListItems }: AnalyticsStatsProps) => {
-  // GLOBAL EXCLUSION: drop any "incomplete" records before any computation (hanged_up IS counted)
+  // GLOBAL EXCLUSION: drop any "incomplete" or "skipped" records before any computation (hanged_up IS counted)
   const visibleItems = callListItems.filter((item) => {
     const s = (item.status || "").toLowerCase();
-    const r = ((item as any).call_record?.result_data?.status || "").toLowerCase();
-    return s !== "incomplete" && r !== "incomplete";
+    const r = (item.call_record?.result_data?.status || "").toLowerCase();
+    return s !== "incomplete" && r !== "incomplete" && s !== "skipped" && r !== "skipped";
   });
 
   // Use status to determine if a call was attempted if called_at is missing
@@ -100,7 +100,7 @@ export const AnalyticsStats = ({ callListItems }: AnalyticsStatsProps) => {
         </Card>
       </div>
 
-      {/* 3. Incomplete Breakdown - 6 Bottom Small Cards */}
+      {/* 3. Incomplete Breakdown - 6 Bottom Small Cards (hidden for now)
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
         {[
           {
@@ -156,6 +156,7 @@ export const AnalyticsStats = ({ callListItems }: AnalyticsStatsProps) => {
           </Card>
         ))}
       </div>
+      */}
     </div>
   );
 };

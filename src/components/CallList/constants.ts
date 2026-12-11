@@ -1,4 +1,4 @@
-import { Clock, Phone, CheckCircle, XCircle, PhoneOff, AlertCircle, RotateCcw } from "lucide-react";
+import { Clock, Phone, CheckCircle, XCircle, PhoneOff, AlertCircle, RotateCcw, SkipForward } from "lucide-react";
 import type { AutoDialSettings } from "./types";
 
 export const DEFAULT_SETTINGS: AutoDialSettings = {
@@ -28,7 +28,22 @@ export const statusConfig: Record<string, { label: string; color: string; icon: 
   failed: { label: "Failed", color: "bg-destructive/10 text-destructive", icon: AlertCircle },
   no_response: { label: "No Response", color: "bg-warning/10 text-warning", icon: Clock },
   retry_pending: { label: "Retry Pending", color: "bg-warning/10 text-warning", icon: RotateCcw },
+  skipped: { label: "Skipped", color: "bg-muted text-muted-foreground", icon: SkipForward },
 };
+
+// Statuses that count as a finished/processed call. Single source of truth for
+// the Completed tab, its count badge (processedCount), and Clear Completed — keep
+// these in sync so the button never hides rows the Completed tab still shows.
+export const COMPLETED_STATUSES = [
+  "completed",
+  "success",
+  "confirmed",
+  "declined",
+  "no_answer",
+  "failed",
+  "no_response",
+  "skipped",
+] as const;
 
 // BOTNOI TEMPLATE ID - registered with "{Appointment Date}" placeholder
 export const BOTNOI_TEMPLATE_ID = "2015208747";

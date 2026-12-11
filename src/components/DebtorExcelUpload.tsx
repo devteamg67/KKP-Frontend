@@ -4,6 +4,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
 import { Upload, FileSpreadsheet, Loader2, Trash2, X, AlertTriangle, Download } from "lucide-react";
 import * as XLSX from "xlsx";
@@ -17,15 +18,20 @@ import {
   DEBTOR_CUSTOMER_VARIABLE_KEYS,
   DEBTOR_AMOUNT_VARIABLE_KEYS,
   parseDebtAmountForColumn,
+  parseDueDateForColumn,
+  toApiDate,
   formatDebtorAmount,
+  formatThaiBuddhistDateShort,
   resolveDebtorImportHeader,
   isKnownIgnoredDebtorHeader,
   normalizeThaiPhone,
   debtorImportHeaderLabel,
 } from "@/lib/debtorVariables";
+import { CALL_CASE_BADGE_CONFIG, resolveCallCase } from "@/lib/callCase";
 
 interface DebtorRow {
   phone_number: string;
+  due_date: string | null;
   variables: Record<string, string>;
 }
 
@@ -78,8 +84,25 @@ const DebtorExcelUpload = ({ open, onOpenChange }: DebtorExcelUploadProps) => {
     }
   }, [open]);
 
+  const templateKeys = (() => {
+    const base = [
+      "phone_number",
+      "name",
+      "car_detail",
+      "installment_amount",
+      "due_date",
+      "total_debt",
+      "total_interest",
+      "total_fine",
+      "overdue_installment",
+    ];
+    const extra = (workspaceSchema ?? []).filter((k) => !base.includes(k));
+    return [...base, ...extra];
+  })();
+
   const downloadTemplate = () => {
-    const keys = ["phone_number", ...(workspaceSchema ?? [...DEBTOR_CUSTOMER_VARIABLE_KEYS])];
+    const keys = templateKeys;
+    const sampleDue = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
     // Header row uses the Thai labels users upload; the plate + province go in
     // one combined "car_detail" cell (the backend splits them).
     const headers = keys.map((k) => debtorImportHeaderLabel(k));
@@ -91,6 +114,10 @@ const DebtorExcelUpload = ({ open, onOpenChange }: DebtorExcelUploadProps) => {
           return "สมหญิง";
         case "car_detail":
           return "ฅฆ 9091 ประจวบคีรีขันธ์";
+        case "installment_amount":
+          return 3500;
+        case "due_date":
+          return sampleDue;
         case "total_debt":
           return 4000;
         case "total_interest":
@@ -162,21 +189,22 @@ const DebtorExcelUpload = ({ open, onOpenChange }: DebtorExcelUploadProps) => {
             !isKnownIgnoredDebtorHeader(h),
         );
 
-        // Expected columns = phone + the workspace's variable schema (or the
-        // standard customer keys for a fresh workspace). Any expected key with no
-        // matching header was missing/misspelled — we still import, but tell the user.
+        // Expected columns = phone + standard customer keys + due_date (plus any workspace extras).
         const resolvedKeys = new Set(
           resolved.flatMap((r) => (r.kind === "key" ? [r.key] : [])),
         );
-        const expectedKeys = ["phone_number", ...(workspaceSchema ?? [...DEBTOR_CUSTOMER_VARIABLE_KEYS])];
+        const expectedKeys = templateKeys;
         const missingLabels = expectedKeys
           .filter((k) => !resolvedKeys.has(k))
           .map((k) => debtorImportHeaderLabel(k));
 
-        // Variable columns = every mapped column that isn't the phone column.
+        // due_date is stored on the top-level debtor record, not inside `variables`.
+        const dueDateIdx = resolved.findIndex((r) => r.kind === "key" && r.key === "due_date");
+
+        // Variable columns = every mapped column except phone_number and due_date.
         const variableCols: { idx: number; key: string }[] = [];
         resolved.forEach((r, idx) => {
-          if (idx === phoneIdx) return;
+          if (idx === phoneIdx || idx === dueDateIdx) return;
           if (r.kind === "key") variableCols.push({ idx, key: r.key });
         });
         const variableHeaders = variableCols.map((c) => c.key);
@@ -216,8 +244,12 @@ const DebtorExcelUpload = ({ open, onOpenChange }: DebtorExcelUploadProps) => {
             }
           });
 
+          const rawDueDate = dueDateIdx !== -1 ? (row[dueDateIdx] as string | number | Date | undefined) : undefined;
+          const dueDate = parseDueDateForColumn(rawDueDate);
+
           rows.push({
             phone_number: phoneNumber,
+            due_date: dueDate,
             variables,
           });
         }
@@ -272,15 +304,17 @@ const DebtorExcelUpload = ({ open, onOpenChange }: DebtorExcelUploadProps) => {
         // The Go API creates debtors one at a time (POST /debtors); send the batch
         // concurrently. The owner (user_id) is bound server-side from the JWT.
         await Promise.all(
-          batch.map((row) =>
-            createDebtor({
+          batch.map((row) => {
+            const apiDueDate = row.due_date ? toApiDate(row.due_date) : null;
+            return createDebtor({
               phone_number: row.phone_number,
               variables: row.variables,
               workspace_id: currentWorkspace.id,
               status: "active",
               total_debt: parseDebtAmountForColumn(row.variables.total_debt ?? ""),
-            }),
-          ),
+              ...(apiDueDate ? { due_date: apiDueDate } : {}),
+            });
+          }),
         );
 
         uploaded += batch.length;
@@ -341,18 +375,10 @@ const DebtorExcelUpload = ({ open, onOpenChange }: DebtorExcelUploadProps) => {
               <Download className="w-4 h-4 mr-1" />
               ดาวน์โหลด Template
             </Button>
-            {workspaceSchema && workspaceSchema.length > 0 && (
-              <p className="text-xs text-muted-foreground">
-                <strong>Expected columns:</strong> เบอร์โทร,{" "}
-                {workspaceSchema.map((k) => debtorImportHeaderLabel(k)).join(", ")}
-              </p>
-            )}
-            {!workspaceSchema && (
-              <p className="text-xs text-muted-foreground">
-                <strong>Suggested headers after phone:</strong>{" "}
-                {DEBTOR_CUSTOMER_VARIABLE_KEYS.map((k) => debtorImportHeaderLabel(k)).join(", ")}
-              </p>
-            )}
+            <p className="text-xs text-muted-foreground">
+              <strong>Expected columns:</strong>{" "}
+              {templateKeys.map((k) => debtorImportHeaderLabel(k)).join(", ")}
+            </p>
           </div>
 
           {/* Non-blocking import notice (missing / ignored columns) */}
@@ -403,6 +429,8 @@ const DebtorExcelUpload = ({ open, onOpenChange }: DebtorExcelUploadProps) => {
                     <TableRow>
                       <TableHead className="w-12">#</TableHead>
                       <TableHead>Phone Number</TableHead>
+                      <TableHead className="whitespace-nowrap">Call Case</TableHead>
+                      <TableHead className="whitespace-nowrap">Due Date</TableHead>
                       {columnHeaders.map((header) => (
                         <TableHead key={header} className="whitespace-nowrap">{header}</TableHead>
                       ))}
@@ -410,22 +438,40 @@ const DebtorExcelUpload = ({ open, onOpenChange }: DebtorExcelUploadProps) => {
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {debtorRows.slice(0, 100).map((row, idx) => (
-                      <TableRow key={idx}>
-                        <TableCell className="text-muted-foreground text-xs">{idx + 1}</TableCell>
-                        <TableCell className="font-mono text-sm whitespace-nowrap">{row.phone_number}</TableCell>
-                        {columnHeaders.map((header) => (
-                          <TableCell key={header} className="text-sm whitespace-nowrap">
-                            {row.variables[header] || "-"}
+                    {debtorRows.slice(0, 100).map((row, idx) => {
+                      const resolvedCase = resolveCallCase(row.due_date, row.variables.overdue_installment);
+                      const badgeMeta = resolvedCase.ok
+                        ? CALL_CASE_BADGE_CONFIG[resolvedCase.callCase]
+                        : CALL_CASE_BADGE_CONFIG.SKIPPED;
+                      return (
+                        <TableRow key={idx}>
+                          <TableCell className="text-muted-foreground text-xs">{idx + 1}</TableCell>
+                          <TableCell className="font-mono text-sm whitespace-nowrap">{row.phone_number}</TableCell>
+                          <TableCell className="whitespace-nowrap">
+                            <Badge
+                              variant="outline"
+                              className={`${badgeMeta.className} text-xs font-medium`}
+                              title={resolvedCase.ok ? badgeMeta.description : resolvedCase.reason}
+                            >
+                              {badgeMeta.label}
+                            </Badge>
                           </TableCell>
-                        ))}
-                        <TableCell>
-                          <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => removeRow(idx)}>
-                            <Trash2 className="w-3 h-3 text-destructive" />
-                          </Button>
-                        </TableCell>
-                      </TableRow>
-                    ))}
+                          <TableCell className="text-sm whitespace-nowrap" title={row.due_date ?? undefined}>
+                            {row.due_date ? formatThaiBuddhistDateShort(row.due_date) : "-"}
+                          </TableCell>
+                          {columnHeaders.map((header) => (
+                            <TableCell key={header} className="text-sm whitespace-nowrap">
+                              {row.variables[header] || "-"}
+                            </TableCell>
+                          ))}
+                          <TableCell>
+                            <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => removeRow(idx)}>
+                              <Trash2 className="w-3 h-3 text-destructive" />
+                            </Button>
+                          </TableCell>
+                        </TableRow>
+                      );
+                    })}
                   </TableBody>
                 </Table>
                 {debtorRows.length > 100 && (

@@ -2,14 +2,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { createDebtor, deleteDebtor, listDebtorsByWorkspace, updateDebtor } from "@/api/debtors";
 import { createCallListItem, deleteCallListItem, listCallListItemsByWorkspace } from "@/api/callListItems";
-import { createCallRecord } from "@/api/callRecords";
-import { makeCall } from "@/api/voicebot";
-import {
-  DEBTOR_AMOUNT_VARIABLE_KEYS,
-  formatThaiBahtSatang,
-  parseDebtAmountForColumn,
-  toApiDate,
-} from "@/lib/debtorVariables";
+import { parseDebtAmountForColumn, toApiDate } from "@/lib/debtorVariables";
 import { buildVariablesToSave } from "./utils";
 import type { Debtor, DebtorFormData } from "./types";
 
@@ -25,7 +18,6 @@ interface UseDebtorsMutationsArgs {
   onAddSuccess: () => void;
   onUpdateSuccess: () => void;
   onClearAllSuccess: () => void;
-  onMakeCallSettled: () => void;
   onSendToCallListSuccess: (count: number) => void;
 }
 
@@ -36,7 +28,6 @@ export function useDebtorsMutations({
   onAddSuccess,
   onUpdateSuccess,
   onClearAllSuccess,
-  onMakeCallSettled,
   onSendToCallListSuccess,
 }: UseDebtorsMutationsArgs) {
   const queryClient = useQueryClient();
@@ -48,7 +39,12 @@ export function useDebtorsMutations({
       if (!targetUserId) throw new Error("Not authenticated");
       if (!workspaceId) throw new Error("No workspace selected");
 
-      const variablesData = buildVariablesToSave(data.variables, null, data.formData.due_date);
+      const variablesData = buildVariablesToSave(
+        data.variables,
+        null,
+        data.formData.due_date,
+        data.formData.start_date,
+      );
       const totalDebt = parseDebtAmountForColumn(variablesData.total_debt);
 
       await createDebtor({
@@ -57,6 +53,8 @@ export function useDebtorsMutations({
         notes: data.formData.notes || "",
         total_debt: totalDebt,
         ...(data.formData.due_date ? { due_date: toApiDate(data.formData.due_date) } : {}),
+        // The backend reads the start date from payment_start_date; empty → null clears it.
+        payment_start_date: toApiDate(data.formData.start_date),
         variables: variablesData,
         workspace_id: workspaceId,
       });
@@ -85,7 +83,12 @@ export function useDebtorsMutations({
       data: { formData: DebtorFormData; variables: Record<string, string> };
       existingVariables: Record<string, unknown> | null | undefined;
     }) => {
-      const variablesData = buildVariablesToSave(data.variables, existingVariables, data.formData.due_date);
+      const variablesData = buildVariablesToSave(
+        data.variables,
+        existingVariables,
+        data.formData.due_date,
+        data.formData.start_date,
+      );
       const totalDebt = parseDebtAmountForColumn(variablesData.total_debt);
 
       await updateDebtor(id, workspaceId ?? "", {
@@ -94,6 +97,8 @@ export function useDebtorsMutations({
         notes: data.formData.notes || "",
         total_debt: totalDebt,
         ...(data.formData.due_date ? { due_date: toApiDate(data.formData.due_date) } : {}),
+        // The backend reads the start date from payment_start_date; empty → null clears it.
+        payment_start_date: toApiDate(data.formData.start_date),
         variables: variablesData,
       });
     },
@@ -162,94 +167,6 @@ export function useDebtorsMutations({
     },
   });
 
-  // call_templates is not served by the Go API; no workspace template available.
-  const workspaceTemplate: { id: string } | null = null;
-
-  // Make call mutation - directly call the debtor
-  const makeCallMutation = useMutation({
-    mutationFn: async (debtor: Debtor) => {
-      const debtorVars = {
-        ...((debtor.variables || {}) as Record<string, string>),
-      };
-      // Speak money amounts as baht/satang, e.g. "1000.5" -> "1000 บาท 50 สตางค์".
-      for (const key of DEBTOR_AMOUNT_VARIABLE_KEYS) {
-        if (debtorVars[key]) debtorVars[key] = formatThaiBahtSatang(debtorVars[key]);
-      }
-
-      // Create a unique client-side ID for the call record
-      const callRecordId = crypto.randomUUID();
-
-      await makeCall({ phone_number: debtor.phone_number, variables: debtorVars });
-
-      // Create call record
-      await createCallRecord({
-        id: callRecordId,
-        phone_number: debtor.phone_number,
-        template_id: workspaceTemplate?.id ?? null,
-        workspace_id: workspaceId,
-        status: "pending",
-      });
-
-      return { debtor, callRecordId };
-    },
-    onSuccess: ({ debtor, callRecordId }) => {
-      // Start polling for the call result in the background
-      const maxWaitTime = 5 * 60 * 1000;
-      const pollInterval = 3000;
-      const startTime = Date.now();
-
-      const pollPromise = new Promise<string>(async (resolve, reject) => {
-        try {
-          // Dynamic import of getCallRecord to avoid circular deps if any, or just use the API
-          const { getCallRecord } = await import("@/api/callRecords");
-          
-          while (Date.now() - startTime < maxWaitTime) {
-            await new Promise((r) => setTimeout(r, pollInterval));
-            const updatedRecord = await getCallRecord(callRecordId);
-            
-            if (updatedRecord) {
-              const finalStatuses = ["confirmed", "declined", "no_response", "failed", "no_answer", "completed"];
-              if (finalStatuses.includes(updatedRecord.status || "")) {
-                resolve(updatedRecord.status || "completed");
-                return;
-              }
-            }
-          }
-          resolve("completed");
-        } catch (err) {
-          reject(err);
-        }
-      });
-
-      toast.promise(pollPromise, {
-        loading: `📞 Calling ${debtor.phone_number}...`,
-        success: (status) => {
-          queryClient.invalidateQueries({ queryKey: ["call-records"] });
-          queryClient.invalidateQueries({ queryKey: ["call-stats-by-debtor"] });
-          onMakeCallSettled();
-          
-          const statusMap: Record<string, string> = {
-            confirmed: "✅ Confirmed",
-            declined: "❌ Declined",
-            no_response: "🤐 No Response",
-            no_answer: "📵 No Answer",
-            failed: "⚠️ Call Failed",
-            completed: "✅ Call Completed",
-          };
-          return statusMap[status] ?? `Call ended — ${status}`;
-        },
-        error: () => {
-          onMakeCallSettled();
-          return "⚠️ Call failed unexpectedly";
-        }
-      });
-    },
-    onError: (error: Error) => {
-      toast.error(error.message || "Failed to make call");
-      onMakeCallSettled();
-    },
-  });
-
   // Send selected debtors to call list
   const sendToCallListMutation = useMutation({
     mutationFn: async (debtorsToAdd: Debtor[]) => {
@@ -290,7 +207,6 @@ export function useDebtorsMutations({
     updateDebtorMutation,
     deleteDebtorMutation,
     clearAllDebtorsMutation,
-    makeCallMutation,
     sendToCallListMutation,
   };
 }

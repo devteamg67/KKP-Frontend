@@ -5,6 +5,7 @@ export interface Debtor {
   last_name: string | null;
   total_debt: number;
   due_date: string | null;
+  payment_start_date?: string | null;
   status: string;
   contact_attempts: number;
   picked_up_count: number;
@@ -23,6 +24,7 @@ export interface CallListItem {
   scheduled_at: string | null;
   called_at: string | null;
   status: string;
+  call_case?: string | null;
   call_record_id: string | null;
   call_outcome: string | null;
   picked_up: boolean | null;
@@ -77,13 +79,6 @@ export interface AutoDialSettings {
 
 export type SortField = "phone" | "status" | "picked_up" | "call_outcome" | "called_at" | "created_at";
 export type SortDirection = "asc" | "desc";
-
-export interface PreviewPayload {
-  phone: string;
-  templateId: string;
-  message: string;
-  item: CallListItem;
-}
 
 export interface TranscriptData {
   conversationLog: string | null;
