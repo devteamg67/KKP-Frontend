@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import type { DateRange } from "react-day-picker";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -8,7 +8,7 @@ import { useWorkspace } from "@/contexts/WorkspaceContext";
 import { DEBTOR_CUSTOMER_VARIABLE_KEYS, emptyDebtorCustomerVariables } from "@/lib/debtorVariables";
 import DebtorExcelUpload from "../DebtorExcelUpload";
 import { PINNED_VARIABLE_KEYS, HIDDEN_VARIABLE_KEYS } from "./constants";
-import { exportDebtorsToExcel } from "./utils";
+import { exportDebtorsToExcel, parseDebtorDueDate } from "./utils";
 import { useDebtorsQueries } from "./useDebtorsQueries";
 import { useDebtorsMutations } from "./useDebtorsMutations";
 import { DebtorsHeader } from "./DebtorsHeader";
@@ -34,6 +34,7 @@ const DebtorsList = ({ onNextStep }: DebtorsListProps) => {
     status: "active",
     notes: "",
     due_date: "",
+    start_date: "",
   });
   const [templateVariables, setTemplateVariables] = useState<Record<string, string>>(() => emptyDebtorCustomerVariables());
   const [sortField, setSortField] = useState<string>("created_at");
@@ -90,9 +91,16 @@ const DebtorsList = ({ onNextStep }: DebtorsListProps) => {
       status: "active",
       notes: "",
       due_date: "",
+      start_date: "",
     });
     setTemplateVariables(emptyDebtorCustomerVariables());
   };
+
+  useEffect(() => {
+    if (totalPages > 0 && page >= totalPages) {
+      setPage(totalPages - 1);
+    }
+  }, [page, totalPages]);
 
   const { createDebtorMutation, updateDebtorMutation, deleteDebtorMutation, clearAllDebtorsMutation, sendToCallListMutation } =
     useDebtorsMutations({
@@ -148,7 +156,9 @@ const DebtorsList = ({ onNextStep }: DebtorsListProps) => {
       phone_number: debtor.phone_number,
       status: debtor.status,
       notes: debtor.notes || "",
-      due_date: debtor.due_date ? debtor.due_date.slice(0, 10) : "",
+      due_date: parseDebtorDueDate(debtor) || "",
+      // payment_start_date is what the backend uses; variables.start_date is the older copy.
+      start_date: debtor.payment_start_date?.slice(0, 10) || debtorVars.start_date || "",
     });
     const next = emptyDebtorCustomerVariables();
     for (const k of DEBTOR_CUSTOMER_VARIABLE_KEYS) {
@@ -168,8 +178,12 @@ const DebtorsList = ({ onNextStep }: DebtorsListProps) => {
       toast.error("Customer name is required");
       return;
     }
-    if (!templateVariables.total_debt?.toString().trim()) {
-      toast.error("Total debt is required");
+    const hasDueDate = Boolean(formData.due_date?.trim());
+    const overdueRaw = String(templateVariables.overdue_installment ?? "").trim();
+    const overdueNum = /^\d+$/.test(overdueRaw) ? Number(overdueRaw) : 0;
+    const hasOverdueInstallment = overdueNum > 0;
+    if (!hasDueDate && !hasOverdueInstallment) {
+      toast.error("Please enter a Due Date or Overdue Installments (at least one is required)");
       return;
     }
 

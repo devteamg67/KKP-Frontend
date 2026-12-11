@@ -26,6 +26,7 @@ export interface Debtor {
   updated_at: string;
   auto_call_enabled: boolean;
   due_date: string;
+  payment_start_date?: string | null;
   call_answered: boolean;
   call_outcome: string;
   picked_up_count: number;
@@ -45,7 +46,8 @@ export interface CallListItem {
   template_id: string;
   scheduled_at: string;
   called_at: string;
-  status: string; // pending/completed/failed/calling
+  status: string; // pending/completed/failed/calling/skipped
+  call_case?: string; // PRE_DUE_3D/DUE_TODAY/OVERDUE
   call_record_id: string;
   call_outcome: string;
   picked_up: boolean;
@@ -108,6 +110,7 @@ export interface CallRecord {
   appointment_date: string;
   appointment_time: string;
   status: CallStatus;
+  call_case?: string; // PRE_DUE_3D/DUE_TODAY/OVERDUE
   botnoi_call_id: string;
   result_data: unknown;
   due_date: string;

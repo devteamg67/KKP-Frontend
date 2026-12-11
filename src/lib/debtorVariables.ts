@@ -2,6 +2,7 @@
 export const DEBTOR_CUSTOMER_VARIABLE_KEYS = [
   "name",
   "car_detail",
+  "installment_amount",
   "total_debt",
   "total_interest",
   "total_fine",
@@ -17,6 +18,7 @@ export const DEBTOR_CUSTOMER_VARIABLE_LABELS: Record<
 > = {
   name: "Customer Name",
   car_detail: "Car detail",
+  installment_amount: "Installment amount",
   total_debt: "Total debt",
   total_interest: "Total interest",
   total_fine: "Total fine",
@@ -30,6 +32,7 @@ export const DEBTOR_CUSTOMER_VARIABLE_PLACEHOLDERS: Record<
 > = {
   name: "สมชาย ใจดี",
   car_detail: "กข 1234 สงขลา",
+  installment_amount: "3500",
   total_debt: "15000",
   total_interest: "500",
   total_fine: "200",
@@ -67,6 +70,14 @@ const DEBTOR_IMPORT_HEADER_ALIASES: Record<string, string> = {
   "หมายเลขทะเบียนรถ จังหวัด": "car_detail",
   หมายเลขทะเบียนรถ: "car_detail",
   ทะเบียนรถ: "car_detail",
+  // installment amount
+  installment_amount: "installment_amount",
+  ค่างวด: "installment_amount",
+  ยอดค่างวด: "installment_amount",
+  // due date (top-level debtor field, not stored in variables)
+  due_date: "due_date",
+  วันครบกำหนดชำระ: "due_date",
+  วันครบกำหนด: "due_date",
   // overdue installments
   overdue_installment: "overdue_installment",
   จำนวนงวดที่ค้าง: "overdue_installment",
@@ -92,6 +103,8 @@ export const DEBTOR_IMPORT_THAI_HEADERS: Record<string, string> = {
   phone_number: "เบอร์โทร",
   name: "ชื่อ-นามสกุล",
   car_detail: "หมายเลขทะเบียนรถ จังหวัด",
+  installment_amount: "ค่างวด",
+  due_date: "วันครบกำหนดชำระ",
   overdue_installment: "จำนวนงวดที่ค้าง",
   total_debt: "จำนวนเงินที่ค้าง",
   total_interest: "จำนวนเงินดอกเบี้ยที่ค้าง",
@@ -154,6 +167,7 @@ export function parseDebtAmountForColumn(value: string): number {
 
 /** Money (baht) columns among the debtor variables — kept to 2 decimals (satang). */
 export const DEBTOR_AMOUNT_VARIABLE_KEYS = new Set<string>([
+  "installment_amount",
   "total_debt",
   "total_interest",
   "total_fine",
@@ -196,17 +210,76 @@ export function formatThaiBahtSatang(value: string | number): string {
     : `${sign}${baht} บาท ${satang} สตางค์`;
 }
 
-/** Normalize Excel / pasted dates to YYYY-MM-DD for Postgres `date` and `variables.due_date`. */
+/** Normalize Excel / pasted dates to YYYY-MM-DD for `debtor.due_date`. */
 export function parseDueDateForColumn(
-  raw: string | undefined | null
+  raw: string | number | Date | undefined | null
 ): string | null {
-  const s = String(raw ?? "").trim();
+  if (raw == null) return null;
+
+  if (raw instanceof Date) {
+    if (Number.isNaN(raw.getTime())) return null;
+    return raw.toISOString().slice(0, 10);
+  }
+
+  // Excel serial date numbers (1900 date system; ~1954-2119)
+  if (typeof raw === "number" && Number.isFinite(raw) && raw >= 20000 && raw <= 80000) {
+    const excelEpochMs = Date.UTC(1899, 11, 30);
+    const d = new Date(excelEpochMs + Math.floor(raw) * 24 * 60 * 60 * 1000);
+    return Number.isNaN(d.getTime()) ? null : d.toISOString().slice(0, 10);
+  }
+
+  const s = String(raw).trim();
   if (!s) return null;
-  
-  // 1. If it's already YYYY-MM-DD, return it
-  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
-  
-  // 2. If it's a short number (1-2 digits), it's likely just a day, not a full date.
+
+  // Numeric string representing an Excel serial date
+  if (/^\d{5}(\.\d+)?$/.test(s)) {
+    const serial = Number(s);
+    if (serial >= 20000 && serial <= 80000) {
+      const excelEpochMs = Date.UTC(1899, 11, 30);
+      const d = new Date(excelEpochMs + Math.floor(serial) * 24 * 60 * 60 * 1000);
+      return Number.isNaN(d.getTime()) ? null : d.toISOString().slice(0, 10);
+    }
+  }
+
+  // 1. YYYY-MM-DD (also handle Buddhist Era year > 2400)
+  const ymdMatch = s.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (ymdMatch) {
+    let year = Number(ymdMatch[1]);
+    const month = Number(ymdMatch[2]);
+    const day = Number(ymdMatch[3]);
+    if (year > 2400) year -= 543;
+    const check = new Date(Date.UTC(year, month - 1, day));
+    if (
+      check.getUTCFullYear() !== year ||
+      check.getUTCMonth() !== month - 1 ||
+      check.getUTCDate() !== day
+    ) {
+      return null;
+    }
+    const pad = (n: number) => String(n).padStart(2, "0");
+    return `${year}-${pad(month)}-${pad(day)}`;
+  }
+
+  // 2. DD/MM/YYYY or DD-MM-YYYY (Gregorian or Thai Buddhist Era)
+  const dmyMatch = s.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/);
+  if (dmyMatch) {
+    const day = Number(dmyMatch[1]);
+    const month = Number(dmyMatch[2]);
+    let year = Number(dmyMatch[3]);
+    if (year > 2400) year -= 543;
+    const check = new Date(Date.UTC(year, month - 1, day));
+    if (
+      check.getUTCFullYear() !== year ||
+      check.getUTCMonth() !== month - 1 ||
+      check.getUTCDate() !== day
+    ) {
+      return null;
+    }
+    const pad = (n: number) => String(n).padStart(2, "0");
+    return `${year}-${pad(month)}-${pad(day)}`;
+  }
+
+  // 3. If it's a short number (1-2 digits), it's likely just a day, not a full date.
   // We reject this to avoid JS parsing "10" as "2001-09-30" or other weird values.
   if (/^\d{1,2}$/.test(s)) return null;
 

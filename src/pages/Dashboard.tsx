@@ -293,7 +293,12 @@ const Dashboard = () => {
         </div>
       )}
 
-      <main className="p-6 max-w-7xl mx-auto w-full">
+      <main
+        className={cn(
+          "py-6 mx-auto w-full",
+          activeTab === "debtors" ? "max-w-none px-6 md:px-[200px]" : "max-w-7xl px-6",
+        )}
+      >
         <StepIndicator activeTab={activeTab} onTabClick={(tab) => setActiveTab(tab)} />
 
         {activeTab === "debtors" && (
