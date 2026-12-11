@@ -1,100 +1,131 @@
-// Display-only copy of the backend's call-case rules. The backend makes the real
-// decision when it places a call; this lets the UI preview which script a debtor
-// will get (form badge, table, Excel preview) without a round trip.
-
 export type CallCase = "PRE_DUE_3D" | "DUE_TODAY" | "OVERDUE";
 
-export interface CallCasePreview {
-  callCase: CallCase | null;
-  daysUntilDue: number | null;
-  label: string; // text shown under the field / in the table
-  tone: "info" | "warning" | "muted" | "danger";
-}
+export const CALL_CASE_PRE_DUE: CallCase = "PRE_DUE_3D";
+export const CALL_CASE_DUE_TODAY: CallCase = "DUE_TODAY";
+export const CALL_CASE_OVERDUE: CallCase = "OVERDUE";
 
-/** Badge colours per tone, shared by the debtor form and the Excel import preview. */
-export const CALL_CASE_TONE_CLASSES: Record<CallCasePreview["tone"], string> = {
-  info: "border-transparent bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-200",
-  warning: "border-transparent bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200",
-  danger: "border-transparent bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-200",
-  muted: "border-transparent bg-muted text-muted-foreground",
-};
-
-/** How many days before the due date the reminder (PRE_DUE) call is placed. */
+/** How many days before the due date a reminder call is allowed. */
 export const PRE_DUE_WINDOW_DAYS = 3;
 
-const YMD_RE = /^\d{4}-\d{2}-\d{2}$/;
+const BANGKOK_OFFSET_MS = 7 * 60 * 60 * 1000;
+const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
-/** Today in Thai time as YYYY-MM-DD. */
-export function todayBangkok(): string {
-  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Bangkok" }).format(new Date());
+export type CallCaseResolution =
+  | { callCase: CallCase; ok: true; daysUntilDue?: number }
+  | { callCase: null; ok: false; reason: string; daysUntilDue?: number };
+
+export function isCallCase(value: string | null | undefined): value is CallCase {
+  return value === CALL_CASE_PRE_DUE || value === CALL_CASE_DUE_TODAY || value === CALL_CASE_OVERDUE;
 }
 
-/** Whole days from one YYYY-MM-DD date to another, ignoring time of day. */
-export function daysBetween(fromYmd: string, toYmd: string): number {
-  const toUtc = (s: string) => {
-    const [y, m, d] = s.split("-").map(Number);
-    return Date.UTC(y, m - 1, d);
-  };
-  return Math.round((toUtc(toYmd) - toUtc(fromYmd)) / 86_400_000);
-}
+/** Convert a Date or ISO/YYYY-MM-DD string to a UTC-midnight day epoch in Asia/Bangkok (UTC+7). */
+function toBangkokDayEpoch(input: string | Date | null | undefined): number | null {
+  if (input == null) return null;
 
-/** Keep only a valid YYYY-MM-DD prefix (accepts full ISO timestamps). */
-function toYmd(value?: string | null): string | null {
-  const s = String(value ?? "").trim().slice(0, 10);
-  return YMD_RE.test(s) ? s : null;
-}
+  if (typeof input === "string") {
+    const s = input.trim();
+    if (!s) return null;
 
-export function previewCallCase(
-  input: {
-    dueDate?: string | null; // YYYY-MM-DD
-    paymentStartDate?: string | null; // YYYY-MM-DD
-    overdueInstallment?: string | null;
-  },
-  today: string = todayBangkok(),
-): CallCasePreview {
-  const overdue = Number(String(input.overdueInstallment ?? "").trim());
-  if (Number.isFinite(overdue) && overdue > 0) {
-    return { callCase: "OVERDUE", daysUntilDue: null, label: "Overdue → follow-up call (OVERDUE)", tone: "danger" };
-  }
-
-  const due = toYmd(input.dueDate);
-  if (!due) {
-    return { callCase: null, daysUntilDue: null, label: "No due date set", tone: "muted" };
-  }
-
-  const days = daysBetween(today, due);
-
-  const start = toYmd(input.paymentStartDate);
-  if (start) {
-    const daysUntilStart = daysBetween(today, start);
-    if (daysUntilStart > 0) {
-      return {
-        callCase: null,
-        daysUntilDue: days,
-        label: `Payments not started yet (${daysUntilStart} ${daysUntilStart === 1 ? "day" : "days"} left)`,
-        tone: "muted",
-      };
+    const bareDate = s.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (bareDate) {
+      const y = Number(bareDate[1]);
+      const m = Number(bareDate[2]);
+      const d = Number(bareDate[3]);
+      const check = new Date(Date.UTC(y, m - 1, d));
+      if (
+        check.getUTCFullYear() !== y ||
+        check.getUTCMonth() !== m - 1 ||
+        check.getUTCDate() !== d
+      ) {
+        return null;
+      }
+      return Date.UTC(y, m - 1, d);
     }
+
+    const parsed = new Date(s);
+    if (Number.isNaN(parsed.getTime())) return null;
+    const shifted = new Date(parsed.getTime() + BANGKOK_OFFSET_MS);
+    return Date.UTC(shifted.getUTCFullYear(), shifted.getUTCMonth(), shifted.getUTCDate());
   }
+
+  if (Number.isNaN(input.getTime())) return null;
+  const shifted = new Date(input.getTime() + BANGKOK_OFFSET_MS);
+  return Date.UTC(shifted.getUTCFullYear(), shifted.getUTCMonth(), shifted.getUTCDate());
+}
+
+function parsePositiveInt(value: string | number | null | undefined): number | null {
+  if (value == null) return null;
+  if (typeof value === "number") {
+    return Number.isInteger(value) && value > 0 ? value : null;
+  }
+  const trimmed = String(value).trim();
+  if (!/^[+-]?\d+$/.test(trimmed)) return null;
+  const n = Number(trimmed);
+  return Number.isSafeInteger(n) && n > 0 ? n : null;
+}
+
+/**
+ * Preview which script case the backend will select for a debtor.
+ * Mirrors Go `ResolveCallCase(dueDate, overdueInstallment, now)` in Asia/Bangkok.
+ */
+export function resolveCallCase(
+  dueDate: string | Date | null | undefined,
+  overdueInstallment: string | number | null | undefined,
+  now: Date = new Date(),
+): CallCaseResolution {
+  if (parsePositiveInt(overdueInstallment) !== null) {
+    return { callCase: CALL_CASE_OVERDUE, ok: true };
+  }
+
+  const dueDay = toBangkokDayEpoch(dueDate);
+  if (dueDay === null) {
+    return { callCase: null, ok: false, reason: "Missing due date and overdue installments" };
+  }
+
+  const today = toBangkokDayEpoch(now);
+  if (today === null) {
+    return { callCase: null, ok: false, reason: "Invalid current time" };
+  }
+
+  const days = Math.round((dueDay - today) / MS_PER_DAY);
 
   if (days < 0) {
-    return {
-      callCase: null,
-      daysUntilDue: days,
-      label: `${-days} ${days === -1 ? "day" : "days"} past due → no call (waiting for overdue data)`,
-      tone: "warning",
-    };
+    return { callCase: CALL_CASE_OVERDUE, ok: true, daysUntilDue: days };
   }
   if (days === 0) {
-    return { callCase: "DUE_TODAY", daysUntilDue: 0, label: "Due today → reminder call (DUE_TODAY)", tone: "warning" };
+    return { callCase: CALL_CASE_DUE_TODAY, ok: true, daysUntilDue: 0 };
   }
   if (days <= PRE_DUE_WINDOW_DAYS) {
-    return {
-      callCase: "PRE_DUE_3D",
-      daysUntilDue: days,
-      label: `Due in ${days} ${days === 1 ? "day" : "days"} → advance reminder (PRE_DUE)`,
-      tone: "info",
-    };
+    return { callCase: CALL_CASE_PRE_DUE, ok: true, daysUntilDue: days };
   }
-  return { callCase: null, daysUntilDue: days, label: `Due in ${days} days → no call yet`, tone: "muted" };
+  return { callCase: null, ok: false, reason: "Not due yet", daysUntilDue: days };
 }
+
+export interface CallCaseBadgeMeta {
+  label: string;
+  description: string;
+  className: string;
+}
+
+export const CALL_CASE_BADGE_CONFIG: Record<CallCase | "SKIPPED", CallCaseBadgeMeta> = {
+  PRE_DUE_3D: {
+    label: "PRE-DUE",
+    description: "แจ้งเตือนใกล้ครบกำหนด (1–3 วัน)",
+    className: "bg-sky-500/10 text-sky-700 dark:text-sky-400 border-sky-500/30",
+  },
+  DUE_TODAY: {
+    label: "DUE",
+    description: "แจ้งเตือนครบกำหนดชำระวันนี้",
+    className: "bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/30",
+  },
+  OVERDUE: {
+    label: "OVERDUE",
+    description: "ติดตามการค้างชำระ",
+    className: "bg-destructive/10 text-destructive border-destructive/30",
+  },
+  SKIPPED: {
+    label: "Skipped",
+    description: "ยังไม่ถึงกำหนดโทร (ข้าม)",
+    className: "bg-muted text-muted-foreground border-border",
+  },
+};

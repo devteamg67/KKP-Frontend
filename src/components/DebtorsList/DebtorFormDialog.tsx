@@ -1,24 +1,18 @@
-import { useMemo, useState, type FormEvent } from "react";
-import { format } from "date-fns";
+import type { FormEvent } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Calendar } from "@/components/ui/calendar";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Textarea } from "@/components/ui/textarea";
-import { CalendarIcon, Loader2, X } from "lucide-react";
-import { cn } from "@/lib/utils";
-import { CALL_CASE_TONE_CLASSES, previewCallCase } from "@/lib/callCase";
+import { Badge } from "@/components/ui/badge";
+import { Loader2 } from "lucide-react";
 import {
-  DEBTOR_AMOUNT_VARIABLE_KEYS,
   DEBTOR_CUSTOMER_VARIABLE_KEYS,
   DEBTOR_CUSTOMER_VARIABLE_LABELS,
   DEBTOR_CUSTOMER_VARIABLE_PLACEHOLDERS,
 } from "@/lib/debtorVariables";
+import { CALL_CASE_BADGE_CONFIG, resolveCallCase } from "@/lib/callCase";
 import type { Debtor, DebtorFormData } from "./types";
-import type { DebtorFormErrors } from "./utils";
 
 interface DebtorFormDialogProps {
   open: boolean;
@@ -28,78 +22,9 @@ interface DebtorFormDialogProps {
   onFormDataChange: (updater: (prev: DebtorFormData) => DebtorFormData) => void;
   templateVariables: Record<string, string>;
   onTemplateVariablesChange: (updater: (prev: Record<string, string>) => Record<string, string>) => void;
-  /** Field messages to show (empty until the user first tries to save). */
-  errors: DebtorFormErrors;
   onSubmit: (e: FormEvent) => void;
   onCancel: () => void;
   isSubmitting: boolean;
-}
-
-const REQUIRED_KEYS = ["name", "car_detail", "total_debt"];
-const NUMERIC_KEYS = ["installment_amount", "total_debt", "total_interest", "total_fine", "overdue_installment"];
-
-/** "2026-12-11" → local Date (no timezone shift), or undefined. */
-function ymdToDate(ymd: string): Date | undefined {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd);
-  return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : undefined;
-}
-
-function FieldError({ message }: { message?: string }) {
-  if (!message) return null;
-  return <p className="text-xs text-destructive">{message}</p>;
-}
-
-interface DateFieldProps {
-  label: string;
-  value: string; // YYYY-MM-DD or ""
-  onChange: (value: string) => void;
-  error?: string;
-}
-
-function DateField({ label, value, onChange, error }: DateFieldProps) {
-  const [open, setOpen] = useState(false);
-  const selected = ymdToDate(value);
-  return (
-    <div className="space-y-1.5">
-      <Label className="text-sm">{label}</Label>
-      <div className="flex gap-1">
-        <Popover open={open} onOpenChange={setOpen}>
-          <PopoverTrigger asChild>
-            <Button
-              type="button"
-              variant="outline"
-              className={cn(
-                "flex-1 justify-start text-left font-normal gap-2",
-                !selected && "text-muted-foreground",
-                error && "border-destructive",
-              )}
-            >
-              <CalendarIcon className="h-4 w-4 opacity-60" />
-              {selected ? format(selected, "d MMM yyyy") : "Pick a date"}
-            </Button>
-          </PopoverTrigger>
-          <PopoverContent className="w-auto p-0" align="start">
-            <Calendar
-              mode="single"
-              selected={selected}
-              defaultMonth={selected}
-              onSelect={(date) => {
-                onChange(date ? format(date, "yyyy-MM-dd") : "");
-                setOpen(false);
-              }}
-              initialFocus
-            />
-          </PopoverContent>
-        </Popover>
-        {selected && (
-          <Button type="button" variant="ghost" size="icon" aria-label={`Clear ${label.toLowerCase()}`} onClick={() => onChange("")}>
-            <X className="h-4 w-4" />
-          </Button>
-        )}
-      </div>
-      <FieldError message={error} />
-    </div>
-  );
 }
 
 export function DebtorFormDialog({
@@ -110,53 +35,22 @@ export function DebtorFormDialog({
   onFormDataChange,
   templateVariables,
   onTemplateVariablesChange,
-  errors,
   onSubmit,
   onCancel,
   isSubmitting,
 }: DebtorFormDialogProps) {
-  // Recomputed on every change so the badge follows the dates as they are picked.
-  const callCasePreview = useMemo(
-    () =>
-      previewCallCase({
-        dueDate: formData.due_date,
-        paymentStartDate: formData.payment_start_date,
-        overdueInstallment: templateVariables.overdue_installment,
-      }),
-    [formData.due_date, formData.payment_start_date, templateVariables.overdue_installment],
+  const resolvedCase = resolveCallCase(
+    formData.due_date || null,
+    templateVariables.overdue_installment,
   );
-
-  const renderVariableField = (key: (typeof DEBTOR_CUSTOMER_VARIABLE_KEYS)[number]) => {
-    const isNumeric = NUMERIC_KEYS.includes(key);
-    const isRequired = REQUIRED_KEYS.includes(key);
-    const error = key === "installment_amount" ? errors.installment_amount : undefined;
-    return (
-      <div key={key} className="space-y-1.5">
-        <Label className="text-sm">
-          {DEBTOR_CUSTOMER_VARIABLE_LABELS[key]}
-          {key === "installment_amount" && " (THB)"}
-          {isRequired && <span className="text-destructive ml-0.5">*</span>}
-        </Label>
-        <Input
-          type={isNumeric ? "number" : "text"}
-          min={isNumeric ? 0 : undefined}
-          // Money fields allow satang (2 decimals); the installment count is a whole number.
-          step={isNumeric ? (DEBTOR_AMOUNT_VARIABLE_KEYS.has(key) ? 0.01 : 1) : undefined}
-          required={isRequired}
-          className={cn(error && "border-destructive")}
-          value={templateVariables[key] ?? ""}
-          onChange={(e) =>
-            onTemplateVariablesChange((prev) => ({
-              ...prev,
-              [key]: e.target.value,
-            }))
-          }
-          placeholder={DEBTOR_CUSTOMER_VARIABLE_PLACEHOLDERS[key]}
-        />
-        <FieldError message={error} />
-      </div>
-    );
-  };
+  const badgeMeta = resolvedCase.ok
+    ? CALL_CASE_BADGE_CONFIG[resolvedCase.callCase]
+    : CALL_CASE_BADGE_CONFIG.SKIPPED;
+  const previewHint = resolvedCase.ok
+    ? badgeMeta.description
+    : resolvedCase.daysUntilDue != null && resolvedCase.daysUntilDue > 0
+      ? `ยังไม่ถึงกำหนดโทร (เหลืออีก ${resolvedCase.daysUntilDue} วัน)`
+      : "ระบุวันครบกำหนดชำระหรือจำนวนงวดที่ค้างอย่างน้อย 1 อย่าง";
 
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onOpenChange(false)}>
@@ -165,7 +59,7 @@ export function DebtorFormDialog({
           <DialogTitle>{editingDebtor ? "Edit Debtor" : "Add Debtor"}</DialogTitle>
           <DialogDescription>{editingDebtor ? "Update debtor information" : "Add a new debtor to track"}</DialogDescription>
         </DialogHeader>
-        <form onSubmit={onSubmit} className="space-y-4 mt-4 max-h-[60vh] overflow-y-auto pr-2">
+        <form onSubmit={onSubmit} className="space-y-4 mt-4 max-h-[68vh] overflow-y-auto pr-2">
           {/* Phone Number - Always required */}
           <div className="space-y-1.5">
             <Label className="text-sm">
@@ -178,32 +72,73 @@ export function DebtorFormDialog({
             />
           </div>
 
+          {/* Start Date & Due Date */}
+          <div className="space-y-3">
+            <div className="space-y-1.5">
+              <Label className="text-sm">Start Date (วันเริ่มต้นการชำระ)</Label>
+              <Input
+                type="date"
+                value={formData.start_date}
+                onChange={(e) => onFormDataChange((p) => ({ ...p, start_date: e.target.value }))}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label className="text-sm">Due Date (วันครบกำหนดชำระ)</Label>
+              <Input
+                type="date"
+                value={formData.due_date}
+                onChange={(e) => onFormDataChange((p) => ({ ...p, due_date: e.target.value }))}
+              />
+            </div>
+          </div>
+
+          {/* Live Call Case Preview */}
+          <div className="flex items-center justify-between gap-2 rounded-md border bg-muted/30 px-3 py-2 text-xs">
+            <span className="text-muted-foreground">Call Case Preview:</span>
+            <div className="flex items-center gap-2">
+              <Badge variant="outline" className={`${badgeMeta.className} font-medium`}>
+                {badgeMeta.label}
+              </Badge>
+              <span className="text-muted-foreground">{previewHint}</span>
+            </div>
+          </div>
+
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {DEBTOR_CUSTOMER_VARIABLE_KEYS.flatMap((key) => {
-              const field = renderVariableField(key);
-              if (key !== "car_detail") return [field];
-              // Payment dates sit right after the car, before the money fields.
-              return [
-                field,
-                <DateField
-                  key="payment_start_date"
-                  label="Payment start date"
-                  value={formData.payment_start_date}
-                  onChange={(v) => onFormDataChange((p) => ({ ...p, payment_start_date: v }))}
-                  error={errors.payment_start_date}
-                />,
-                <div key="due_date" className="space-y-1.5">
-                  <DateField
-                    label="Due date"
-                    value={formData.due_date}
-                    onChange={(v) => onFormDataChange((p) => ({ ...p, due_date: v }))}
-                    error={errors.due_date}
+            {DEBTOR_CUSTOMER_VARIABLE_KEYS.map((key) => {
+              const isInstallment = key === "overdue_installment";
+              // overdue_installment and total_debt are optional so PRE_DUE / DUE_TODAY
+              // reminders can be entered with due_date + installment_amount alone.
+              const isRequired = ["name", "car_detail"].includes(key);
+              const isNumeric = [
+                "installment_amount",
+                "total_debt",
+                "total_interest",
+                "total_fine",
+                "overdue_installment",
+              ].includes(key);
+              return (
+                <div key={key} className="space-y-1.5">
+                  <Label className="text-sm">
+                    {DEBTOR_CUSTOMER_VARIABLE_LABELS[key]}
+                    {isRequired && <span className="text-destructive ml-0.5">*</span>}
+                  </Label>
+                  <Input
+                    type={isNumeric ? "number" : "text"}
+                    min={isNumeric ? 0 : undefined}
+                    // Money fields allow satang (2 decimals); installments are whole numbers.
+                    step={isNumeric ? (isInstallment ? 1 : 0.01) : undefined}
+                    required={isRequired}
+                    value={templateVariables[key] ?? ""}
+                    onChange={(e) =>
+                      onTemplateVariablesChange((prev) => ({
+                        ...prev,
+                        [key]: e.target.value,
+                      }))
+                    }
+                    placeholder={DEBTOR_CUSTOMER_VARIABLE_PLACEHOLDERS[key]}
                   />
-                  <Badge variant="outline" className={cn("font-medium", CALL_CASE_TONE_CLASSES[callCasePreview.tone])}>
-                    {callCasePreview.label}
-                  </Badge>
-                </div>,
-              ];
+                </div>
+              );
             })}
           </div>
 

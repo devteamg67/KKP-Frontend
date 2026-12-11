@@ -18,6 +18,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { maskPhoneNumber } from "@/lib/formatPhone";
+import { CALL_CASE_BADGE_CONFIG, isCallCase, resolveCallCase } from "@/lib/callCase";
 import type { CallAttempt } from "@/api/types";
 import type { CallListItem, SortDirection, SortField } from "./types";
 import { FAILED_CALL_OUTCOME_LABEL, isTechnicalCallOutcome } from "./utils";
@@ -152,6 +153,7 @@ export function CallQueueTable({
                     </span>
                   </TableHead>
                   <TableHead className="text-xs">ชื่อ</TableHead>
+                  <TableHead className="text-xs">ประเภท</TableHead>
                   <TableHead className="text-xs">ยอด</TableHead>
                   <TableHead className="text-xs cursor-pointer hover:bg-muted/50 select-none" onClick={() => onSort("call_outcome")}>
                     <span className="flex items-center">
@@ -203,6 +205,13 @@ export function CallQueueTable({
                   // Determine outcome display
                   const getOutcomeDisplay = () => {
                     if (!item.call_outcome) return <span className="text-muted-foreground">-</span>;
+                    if (item.status === "skipped") {
+                      return (
+                        <Badge variant="outline" className="bg-muted text-muted-foreground border-border">
+                          {item.call_outcome.replace(/_/g, " ")}
+                        </Badge>
+                      );
+                    }
                     if (isTechnicalCallOutcome(item.call_outcome)) {
                       // Hover still shows the underlying error for troubleshooting.
                       return (
@@ -263,10 +272,49 @@ export function CallQueueTable({
                         </div>
                       </TableCell>
                       <TableCell className="text-sm">{debtor?.variables?.name || debtor?.name || "-"}</TableCell>
+                      <TableCell className="whitespace-nowrap">
+                        {(() => {
+                          if (isCallCase(item.call_case)) {
+                            const meta = CALL_CASE_BADGE_CONFIG[item.call_case];
+                            return (
+                              <Badge variant="outline" className={`${meta.className} text-xs font-medium`} title={meta.description}>
+                                {meta.label}
+                              </Badge>
+                            );
+                          }
+                          if (item.status === "skipped") {
+                            const meta = CALL_CASE_BADGE_CONFIG.SKIPPED;
+                            return (
+                              <Badge variant="outline" className={`${meta.className} text-xs font-medium`} title={item.call_outcome || meta.description}>
+                                {meta.label}
+                              </Badge>
+                            );
+                          }
+                          if (debtor) {
+                            const preview = resolveCallCase(
+                              debtor.due_date || debtor.variables?.due_date_iso || null,
+                              debtor.variables?.overdue_installment,
+                            );
+                            const meta = preview.ok
+                              ? CALL_CASE_BADGE_CONFIG[preview.callCase]
+                              : CALL_CASE_BADGE_CONFIG.SKIPPED;
+                            return (
+                              <Badge
+                                variant="outline"
+                                className={`${meta.className} text-xs font-medium`}
+                                title={preview.ok ? meta.description : preview.reason}
+                              >
+                                {meta.label}
+                              </Badge>
+                            );
+                          }
+                          return <span className="text-muted-foreground">-</span>;
+                        })()}
+                      </TableCell>
                       <TableCell className="text-sm">
                         {(() => {
                           const vars = debtor?.variables || {};
-                          const raw = vars.total_debt || vars.amount || vars.outstanding_amount;
+                          const raw = vars.total_debt || vars.installment_amount || vars.amount || vars.outstanding_amount;
                           const amount = raw != null && raw !== ""
                             ? Number(String(raw).replace(/,/g, ""))
                             : debtor?.total_debt;

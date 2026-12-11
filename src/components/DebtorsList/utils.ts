@@ -7,43 +7,13 @@ import { listCallRecords } from "@/api/callRecords";
 import { isLicensePlateField, maskLicensePlate } from "@/lib/formatPhone";
 import { resolveLatestStatusLabel } from "@/lib/callStatuses";
 import { DEBTOR_CUSTOMER_VARIABLE_KEYS, formatThaiBuddhistDateShort } from "@/lib/debtorVariables";
-import type { Debtor, DebtorFormData, PhoneCallStats } from "./types";
-
-/** Form fields that can show a validation message under them. */
-export type DebtorFormErrorField = "due_date" | "payment_start_date" | "installment_amount";
-export type DebtorFormErrors = Partial<Record<DebtorFormErrorField, string>>;
-
-/**
- * Call-case rules for the debtor form (plan 5.2). Returns one message per field;
- * an empty object means the form may be saved.
- */
-export function validateDebtorForm(
-  formData: Pick<DebtorFormData, "due_date" | "payment_start_date">,
-  variables: Record<string, string>,
-): DebtorFormErrors {
-  const errors: DebtorFormErrors = {};
-  const dueDate = formData.due_date?.trim() ?? "";
-  const startDate = formData.payment_start_date?.trim() ?? "";
-  const overdue = Number(String(variables.overdue_installment ?? "").trim());
-  const hasOverdue = Number.isFinite(overdue) && overdue > 0;
-
-  if (!dueDate && !hasOverdue) {
-    errors.due_date = "Enter a due date or the number of overdue installments";
-  }
-  // Both are YYYY-MM-DD, so string comparison orders them by date.
-  if (dueDate && startDate && startDate > dueDate) {
-    errors.payment_start_date = "Payment start date must be on or before the due date";
-  }
-  if (dueDate && !String(variables.installment_amount ?? "").trim()) {
-    errors.installment_amount = "Enter the installment amount";
-  }
-  return errors;
-}
+import type { Debtor, PhoneCallStats } from "./types";
 
 export function buildVariablesToSave(
   tv: Record<string, string>,
   preserveTemplateFrom?: Record<string, unknown> | null,
   dueDateIso?: string,
+  startDateIso?: string,
 ): Record<string, string> {
   const out: Record<string, string> = {};
 
@@ -52,6 +22,7 @@ export function buildVariablesToSave(
   }
   // Store ISO version to restore the date picker when editing
   if (dueDateIso) out.due_date_iso = dueDateIso;
+  if (startDateIso) out.start_date = startDateIso;
 
   const mt = preserveTemplateFrom?.message_template;
   if (typeof mt === "string" && mt.length > 0) {
@@ -324,11 +295,13 @@ export async function exportDebtorsToExcel(
       "Latest Call Status": statusLabel || "-",
       "Callback Date": d.date_con ? formatThaiBuddhistDateShort(d.date_con) : "-",
       "Car Detail": v.car_detail || "-",
+      "Installment Amount": v.installment_amount || "-",
       "Total Debt": v.total_debt || "-",
       "Total Interest": v.total_interest || "-",
       "Total Fine": v.total_fine || "-",
       "Overdue Installments": v.overdue_installment || "-",
       "Due Date": dueDate ? formatThaiBuddhistDateShort(dueDate) : "-",
+      "Start Date": v.start_date ? formatThaiBuddhistDateShort(v.start_date) : "-",
       Picked: s?.picked_up ?? 0,
       "No Pick": s?.not_picked_up ?? 0,
       Calls: s?.total ?? 0,

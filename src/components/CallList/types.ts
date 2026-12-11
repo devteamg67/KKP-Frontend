@@ -23,6 +23,7 @@ export interface CallListItem {
   scheduled_at: string | null;
   called_at: string | null;
   status: string;
+  call_case?: string | null;
   call_record_id: string | null;
   call_outcome: string | null;
   picked_up: boolean | null;
