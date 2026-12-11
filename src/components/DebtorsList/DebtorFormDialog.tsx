@@ -10,7 +10,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Textarea } from "@/components/ui/textarea";
 import { CalendarIcon, Loader2, X } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { previewCallCase, type CallCasePreview } from "@/lib/callCase";
+import { CALL_CASE_TONE_CLASSES, previewCallCase } from "@/lib/callCase";
 import {
   DEBTOR_AMOUNT_VARIABLE_KEYS,
   DEBTOR_CUSTOMER_VARIABLE_KEYS,
@@ -37,13 +37,6 @@ interface DebtorFormDialogProps {
 
 const REQUIRED_KEYS = ["name", "car_detail", "total_debt"];
 const NUMERIC_KEYS = ["installment_amount", "total_debt", "total_interest", "total_fine", "overdue_installment"];
-
-const TONE_CLASSES: Record<CallCasePreview["tone"], string> = {
-  info: "border-transparent bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-200",
-  warning: "border-transparent bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200",
-  danger: "border-transparent bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-200",
-  muted: "border-transparent bg-muted text-muted-foreground",
-};
 
 /** "2026-12-11" → local Date (no timezone shift), or undefined. */
 function ymdToDate(ymd: string): Date | undefined {
@@ -206,7 +199,7 @@ export function DebtorFormDialog({
                     onChange={(v) => onFormDataChange((p) => ({ ...p, due_date: v }))}
                     error={errors.due_date}
                   />
-                  <Badge variant="outline" className={cn("font-medium", TONE_CLASSES[callCasePreview.tone])}>
+                  <Badge variant="outline" className={cn("font-medium", CALL_CASE_TONE_CLASSES[callCasePreview.tone])}>
                     {callCasePreview.label}
                   </Badge>
                 </div>,

@@ -11,6 +11,14 @@ export interface CallCasePreview {
   tone: "info" | "warning" | "muted" | "danger";
 }
 
+/** Badge colours per tone, shared by the debtor form and the Excel import preview. */
+export const CALL_CASE_TONE_CLASSES: Record<CallCasePreview["tone"], string> = {
+  info: "border-transparent bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-200",
+  warning: "border-transparent bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200",
+  danger: "border-transparent bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-200",
+  muted: "border-transparent bg-muted text-muted-foreground",
+};
+
 /** How many days before the due date the reminder (PRE_DUE) call is placed. */
 export const PRE_DUE_WINDOW_DAYS = 3;
 

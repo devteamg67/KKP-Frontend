@@ -80,7 +80,28 @@ const DEBTOR_IMPORT_HEADER_ALIASES: Record<string, string> = {
   จำนวนเงินดอกเบี้ยที่ค้าง: "total_interest",
   total_fine: "total_fine",
   จำนวนเงินค่าปรับ: "total_fine",
+  installment_amount: "installment_amount",
+  ค่างวด: "installment_amount",
+  ยอดค่างวด: "installment_amount",
+  // payment dates (top-level debtor fields, not stored in variables)
+  due_date: "due_date",
+  วันครบกำหนดชำระ: "due_date",
+  วันครบกำหนด: "due_date",
+  payment_start_date: "payment_start_date",
+  วันที่เริ่มชำระ: "payment_start_date",
+  วันเริ่มชำระ: "payment_start_date",
 };
+
+/**
+ * Import columns that hold dates. They are parsed with parseDueDateForColumn and
+ * sent as top-level debtor fields instead of going into `variables`.
+ */
+export const DEBTOR_IMPORT_DATE_KEYS = ["payment_start_date", "due_date"] as const;
+export type DebtorImportDateKey = (typeof DEBTOR_IMPORT_DATE_KEYS)[number];
+
+export function isDebtorImportDateKey(key: string): key is DebtorImportDateKey {
+  return (DEBTOR_IMPORT_DATE_KEYS as readonly string[]).includes(key);
+}
 
 /** Columns from the standard sheet we intentionally drop on import. */
 const DEBTOR_IMPORT_IGNORED_HEADERS = new Set<string>([
@@ -99,6 +120,9 @@ export const DEBTOR_IMPORT_THAI_HEADERS: Record<string, string> = {
   total_debt: "จำนวนเงินที่ค้าง",
   total_interest: "จำนวนเงินดอกเบี้ยที่ค้าง",
   total_fine: "จำนวนเงินค่าปรับ",
+  installment_amount: "ค่างวด",
+  payment_start_date: "วันที่เริ่มชำระ",
+  due_date: "วันครบกำหนดชำระ",
 };
 
 /** Human-friendly (Thai) label for a canonical debtor column key. */
@@ -200,26 +224,49 @@ export function formatThaiBahtSatang(value: string | number): string {
     : `${sign}${baht} บาท ${satang} สตางค์`;
 }
 
-/** Normalize Excel / pasted dates to YYYY-MM-DD for Postgres `date` and `variables.due_date`. */
+/** Build YYYY-MM-DD from parts, or null when the date doesn't exist (e.g. 31/02). */
+function ymdFromParts(year: number, month: number, day: number): string | null {
+  if (year > 2400) year -= 543; // Buddhist year -> Gregorian
+  if (year < 1900 || year > 2200 || month < 1 || month > 12 || day < 1 || day > 31) return null;
+  const d = new Date(Date.UTC(year, month - 1, day));
+  if (d.getUTCFullYear() !== year || d.getUTCMonth() !== month - 1 || d.getUTCDate() !== day) return null;
+  return d.toISOString().slice(0, 10);
+}
+
+/** Excel stores date cells as days since 1899-12-30 (e.g. 46367 = 2026-12-11). */
+const EXCEL_SERIAL_MIN = 20000; // 1954-10-03
+const EXCEL_SERIAL_MAX = 100000; // 2173-10-14
+
+/**
+ * Normalize a date from an Excel cell or pasted text to YYYY-MM-DD, or null when it
+ * can't be read. Accepts an Excel date serial (number or numeric text),
+ * YYYY-MM-DD (optionally with a time), and D/M/YYYY with "/", "-" or "." in
+ * Christian or Buddhist years. Dates are assembled from their parts, never via
+ * `new Date(text)`, so they can't shift a day with the timezone.
+ */
 export function parseDueDateForColumn(
-  raw: string | undefined | null
+  raw: string | number | undefined | null
 ): string | null {
   const s = String(raw ?? "").trim();
   if (!s) return null;
-  
-  // 1. If it's already YYYY-MM-DD, return it
-  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
-  
-  // 2. If it's a short number (1-2 digits), it's likely just a day, not a full date.
-  // We reject this to avoid JS parsing "10" as "2001-09-30" or other weird values.
-  if (/^\d{1,2}$/.test(s)) return null;
 
-  const isoMatch = s.match(/^(\d{4}-\d{2}-\d{2})/);
-  if (isoMatch) return isoMatch[1];
+  // Excel date serial. Whole days only; a fractional part is the time of day.
+  if (/^\d+(\.\d+)?$/.test(s)) {
+    const serial = Math.floor(Number(s));
+    if (serial < EXCEL_SERIAL_MIN || serial > EXCEL_SERIAL_MAX) return null;
+    const d = new Date(Date.UTC(1899, 11, 30) + serial * 86_400_000);
+    return d.toISOString().slice(0, 10);
+  }
 
-  const d = new Date(s);
-  if (Number.isNaN(d.getTime())) return null;
-  return d.toISOString().slice(0, 10);
+  // YYYY-MM-DD, with or without a time part.
+  const iso = /^(\d{4})-(\d{1,2})-(\d{1,2})(?:[T ].*)?$/.exec(s);
+  if (iso) return ymdFromParts(Number(iso[1]), Number(iso[2]), Number(iso[3]));
+
+  // D/M/YYYY (also "-" or "."), Christian or Buddhist year.
+  const dmy = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/.exec(s);
+  if (dmy) return ymdFromParts(Number(dmy[3]), Number(dmy[2]), Number(dmy[1]));
+
+  return null;
 }
 
 /**
