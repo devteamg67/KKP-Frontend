@@ -26,6 +26,7 @@ export interface Debtor {
   updated_at: string;
   auto_call_enabled: boolean;
   due_date: string;
+  payment_start_date?: string | null;
   call_answered: boolean;
   call_outcome: string;
   picked_up_count: number;

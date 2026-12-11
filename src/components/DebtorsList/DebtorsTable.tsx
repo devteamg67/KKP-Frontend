@@ -42,7 +42,8 @@ import {
   X,
 } from "lucide-react";
 import { maskLicensePlate, maskPhoneNumber, isLicensePlateField } from "@/lib/formatPhone";
-// import { formatThaiBuddhistDateShort } from "@/lib/debtorVariables"; // Callback Date column hidden
+import { formatThaiBuddhistDateShort } from "@/lib/debtorVariables";
+import { CALL_CASE_TONE_CLASSES, previewCallCase } from "@/lib/callCase";
 import { MAIN_STATUSES } from "@/lib/callStatuses";
 import { statusConfig } from "./constants";
 import { formatVariableValue } from "./utils";
@@ -229,6 +230,8 @@ export function DebtorsTable({
                     <TableHead className="text-xs whitespace-nowrap">Car Detail</TableHead>
                     <TableHead className="text-xs whitespace-nowrap">Total Debt</TableHead>
                     <TableHead className="text-xs whitespace-nowrap">Overdue Installment</TableHead>
+                    <TableHead className="text-xs whitespace-nowrap">ครบกำหนด</TableHead>
+                    <TableHead className="text-xs whitespace-nowrap">สถานะแจ้งเตือน</TableHead>
                     {variableColumns.map((varKey) => (
                       <TableHead
                         key={varKey}
@@ -319,6 +322,23 @@ export function DebtorsTable({
                           </TableCell>
                           <TableCell className="text-sm">
                             {formatVariableValue("overdue_installment", debtor.variables?.overdue_installment)}
+                          </TableCell>
+                          <TableCell className="text-sm whitespace-nowrap">
+                            {formatThaiBuddhistDateShort(debtor.due_date)}
+                          </TableCell>
+                          <TableCell className="whitespace-nowrap">
+                            {(() => {
+                              const preview = previewCallCase({
+                                dueDate: debtor.due_date,
+                                paymentStartDate: debtor.payment_start_date,
+                                overdueInstallment: debtor.variables?.overdue_installment,
+                              });
+                              return (
+                                <Badge variant="outline" className={`${CALL_CASE_TONE_CLASSES[preview.tone]} font-normal`}>
+                                  {preview.label}
+                                </Badge>
+                              );
+                            })()}
                           </TableCell>
 
                           {variableColumns.map((varKey) => {
