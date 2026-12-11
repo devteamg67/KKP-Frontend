@@ -48,6 +48,8 @@ export function useDebtorsMutations({
         notes: data.formData.notes || "",
         total_debt: totalDebt,
         ...(data.formData.due_date ? { due_date: toApiDate(data.formData.due_date) } : {}),
+        // Cleared field → null so the stored start date is removed, not kept.
+        payment_start_date: toApiDate(data.formData.payment_start_date),
         variables: variablesData,
         workspace_id: workspaceId,
       });
@@ -85,6 +87,8 @@ export function useDebtorsMutations({
         notes: data.formData.notes || "",
         total_debt: totalDebt,
         ...(data.formData.due_date ? { due_date: toApiDate(data.formData.due_date) } : {}),
+        // Cleared field → null so the stored start date is removed, not kept.
+        payment_start_date: toApiDate(data.formData.payment_start_date),
         variables: variablesData,
       });
     },

@@ -7,7 +7,38 @@ import { listCallRecords } from "@/api/callRecords";
 import { isLicensePlateField, maskLicensePlate } from "@/lib/formatPhone";
 import { resolveLatestStatusLabel } from "@/lib/callStatuses";
 import { DEBTOR_CUSTOMER_VARIABLE_KEYS, formatThaiBuddhistDateShort } from "@/lib/debtorVariables";
-import type { Debtor, PhoneCallStats } from "./types";
+import type { Debtor, DebtorFormData, PhoneCallStats } from "./types";
+
+/** Form fields that can show a validation message under them. */
+export type DebtorFormErrorField = "due_date" | "payment_start_date" | "installment_amount";
+export type DebtorFormErrors = Partial<Record<DebtorFormErrorField, string>>;
+
+/**
+ * Call-case rules for the debtor form (plan 5.2). Returns one message per field;
+ * an empty object means the form may be saved.
+ */
+export function validateDebtorForm(
+  formData: Pick<DebtorFormData, "due_date" | "payment_start_date">,
+  variables: Record<string, string>,
+): DebtorFormErrors {
+  const errors: DebtorFormErrors = {};
+  const dueDate = formData.due_date?.trim() ?? "";
+  const startDate = formData.payment_start_date?.trim() ?? "";
+  const overdue = Number(String(variables.overdue_installment ?? "").trim());
+  const hasOverdue = Number.isFinite(overdue) && overdue > 0;
+
+  if (!dueDate && !hasOverdue) {
+    errors.due_date = "Enter a due date or the number of overdue installments";
+  }
+  // Both are YYYY-MM-DD, so string comparison orders them by date.
+  if (dueDate && startDate && startDate > dueDate) {
+    errors.payment_start_date = "Payment start date must be on or before the due date";
+  }
+  if (dueDate && !String(variables.installment_amount ?? "").trim()) {
+    errors.installment_amount = "Enter the installment amount";
+  }
+  return errors;
+}
 
 export function buildVariablesToSave(
   tv: Record<string, string>,

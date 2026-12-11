@@ -2,6 +2,7 @@
 export const DEBTOR_CUSTOMER_VARIABLE_KEYS = [
   "name",
   "car_detail",
+  "installment_amount",
   "total_debt",
   "total_interest",
   "total_fine",
@@ -17,6 +18,7 @@ export const DEBTOR_CUSTOMER_VARIABLE_LABELS: Record<
 > = {
   name: "Customer Name",
   car_detail: "Car detail",
+  installment_amount: "Installment amount",
   total_debt: "Total debt",
   total_interest: "Total interest",
   total_fine: "Total fine",
@@ -30,6 +32,7 @@ export const DEBTOR_CUSTOMER_VARIABLE_PLACEHOLDERS: Record<
 > = {
   name: "สมชาย ใจดี",
   car_detail: "กข 1234 สงขลา",
+  installment_amount: "3500",
   total_debt: "15000",
   total_interest: "500",
   total_fine: "200",
@@ -154,6 +157,7 @@ export function parseDebtAmountForColumn(value: string): number {
 
 /** Money (baht) columns among the debtor variables — kept to 2 decimals (satang). */
 export const DEBTOR_AMOUNT_VARIABLE_KEYS = new Set<string>([
+  "installment_amount",
   "total_debt",
   "total_interest",
   "total_fine",

@@ -5,6 +5,7 @@ export interface Debtor {
   last_name: string | null;
   total_debt: number;
   due_date: string | null;
+  payment_start_date?: string | null;
   status: string;
   contact_attempts: number;
   successful_contacts: number;
@@ -26,6 +27,7 @@ export interface DebtorFormData {
   status: string;
   notes: string;
   due_date: string;
+  payment_start_date: string;
 }
 
 export interface DebtorsListProps {

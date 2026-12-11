@@ -8,7 +8,7 @@ import { useWorkspace } from "@/contexts/WorkspaceContext";
 import { DEBTOR_CUSTOMER_VARIABLE_KEYS, emptyDebtorCustomerVariables } from "@/lib/debtorVariables";
 import DebtorExcelUpload from "../DebtorExcelUpload";
 import { PINNED_VARIABLE_KEYS, HIDDEN_VARIABLE_KEYS } from "./constants";
-import { exportDebtorsToExcel } from "./utils";
+import { exportDebtorsToExcel, validateDebtorForm } from "./utils";
 import { useDebtorsQueries } from "./useDebtorsQueries";
 import { useDebtorsMutations } from "./useDebtorsMutations";
 import { DebtorsHeader } from "./DebtorsHeader";
@@ -34,8 +34,15 @@ const DebtorsList = ({ onNextStep }: DebtorsListProps) => {
     status: "active",
     notes: "",
     due_date: "",
+    payment_start_date: "",
   });
   const [templateVariables, setTemplateVariables] = useState<Record<string, string>>(() => emptyDebtorCustomerVariables());
+  // Field errors stay hidden until the first save attempt, then track edits live.
+  const [showFormErrors, setShowFormErrors] = useState(false);
+  const formErrors = useMemo(
+    () => validateDebtorForm(formData, templateVariables),
+    [formData, templateVariables],
+  );
   const [sortField, setSortField] = useState<string>("created_at");
   const [sortDirection, setSortDirection] = useState<SortDirection>("desc");
   const [page, setPage] = useState(0);
@@ -90,7 +97,9 @@ const DebtorsList = ({ onNextStep }: DebtorsListProps) => {
       status: "active",
       notes: "",
       due_date: "",
+      payment_start_date: "",
     });
+    setShowFormErrors(false);
     setTemplateVariables(emptyDebtorCustomerVariables());
   };
 
@@ -149,7 +158,9 @@ const DebtorsList = ({ onNextStep }: DebtorsListProps) => {
       status: debtor.status,
       notes: debtor.notes || "",
       due_date: debtor.due_date ? debtor.due_date.slice(0, 10) : "",
+      payment_start_date: debtor.payment_start_date ? debtor.payment_start_date.slice(0, 10) : "",
     });
+    setShowFormErrors(false);
     const next = emptyDebtorCustomerVariables();
     for (const k of DEBTOR_CUSTOMER_VARIABLE_KEYS) {
       const v = debtorVars[k];
@@ -170,6 +181,10 @@ const DebtorsList = ({ onNextStep }: DebtorsListProps) => {
     }
     if (!templateVariables.total_debt?.toString().trim()) {
       toast.error("Total debt is required");
+      return;
+    }
+    if (Object.keys(formErrors).length > 0) {
+      setShowFormErrors(true);
       return;
     }
 
@@ -280,6 +295,7 @@ const DebtorsList = ({ onNextStep }: DebtorsListProps) => {
         onFormDataChange={setFormData}
         templateVariables={templateVariables}
         onTemplateVariablesChange={setTemplateVariables}
+        errors={showFormErrors ? formErrors : {}}
         onSubmit={handleSubmit}
         onCancel={() => {
           setShowAddDialog(false);
